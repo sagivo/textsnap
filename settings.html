@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="styles.css">
+  <title>Settings</title>
+</head>
+<body class="settings-window">
+  <div class="settings-titlebar"></div>
+
+  <div class="settings-container">
+    <div class="tabs">
+      <button class="tab active" data-tab="models">Models</button>
+      <button class="tab" data-tab="prompts">Prompts</button>
+      <button class="tab" data-tab="general">General</button>
+    </div>
+
+    <!-- Models Tab -->
+    <div class="tab-content active" id="tab-models">
+      <div class="tab-header">
+        <h3>LLM Models</h3>
+        <button id="add-model-btn" class="small-btn">+ Add Model</button>
+      </div>
+      <div id="models-list" class="items-list"></div>
+
+      <div id="model-form" class="item-form hidden">
+        <h4 id="model-form-title">Add Model</h4>
+        <div class="form-row">
+          <label>Display Name</label>
+          <input type="text" id="model-name" placeholder="e.g. GPT-4o">
+        </div>
+        <div class="form-row">
+          <label>Provider</label>
+          <select id="model-provider">
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="google">Google</option>
+            <option value="openai-compatible">OpenAI-Compatible (Groq, Together, Ollama…)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>API Key</label>
+          <input type="password" id="model-apikey" placeholder="sk-…">
+        </div>
+        <div class="form-row" id="baseurl-row">
+          <label>Base URL <span class="hint">(optional)</span></label>
+          <input type="text" id="model-baseurl" placeholder="https://api.openai.com/v1">
+        </div>
+        <div class="form-row">
+          <label>Model ID</label>
+          <input type="text" id="model-modelid" placeholder="e.g. gpt-4o, claude-3-opus-20240229">
+        </div>
+        <div class="form-actions">
+          <button id="model-save-btn" class="small-btn primary">Save</button>
+          <button id="model-cancel-btn" class="small-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Prompts Tab -->
+    <div class="tab-content" id="tab-prompts">
+      <div class="tab-header">
+        <h3>Prompt Templates</h3>
+        <button id="add-prompt-btn" class="small-btn">+ Add Prompt</button>
+      </div>
+      <div id="prompts-list" class="items-list"></div>
+
+      <div id="prompt-form" class="item-form hidden">
+        <h4 id="prompt-form-title">Add Prompt</h4>
+        <div class="form-row">
+          <label>Name</label>
+          <input type="text" id="prompt-name" placeholder="e.g. Make Friendly">
+        </div>
+        <div class="form-row">
+          <label>System Prompt</label>
+          <textarea id="prompt-system" rows="2" placeholder="You are a helpful writing assistant…"></textarea>
+        </div>
+        <div class="form-row">
+          <label>User Template <span class="hint">(use {text} as placeholder)</span></label>
+          <textarea id="prompt-template" rows="3" placeholder="Improve the following text:\n\n{text}"></textarea>
+        </div>
+        <div class="form-actions">
+          <button id="prompt-save-btn" class="small-btn primary">Save</button>
+          <button id="prompt-cancel-btn" class="small-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- General Tab -->
+    <div class="tab-content" id="tab-general">
+      <h3>General</h3>
+      <div class="form-row">
+        <label>Trigger Shortcut</label>
+        <div class="shortcut-input-wrapper">
+          <input type="text" id="shortcut-input" readonly placeholder="Click and press keys…">
+          <button id="record-shortcut-btn" class="small-btn">Record</button>
+        </div>
+        <span class="hint">Click Record, then press your desired shortcut</span>
+      </div>
+      <div class="form-row">
+        <button id="save-general-btn" class="small-btn primary">Save</button>
+      </div>
+
+      <div class="section-divider"></div>
+      <h3>About</h3>
+      <p class="hint">Text Improver v1.0 — Lightweight macOS text improvement powered by LLMs via the Vercel AI SDK.</p>
+      <p class="hint">Grant Accessibility permissions in System Settings → Privacy & Security → Accessibility for text capture to work.</p>
+    </div>
+  </div>
+
+  <script src="settings-renderer.js"></script>
+</body>
+</html>

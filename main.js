@@ -20,7 +20,7 @@ let settingsWindow = null;
 let currentAbortController = null;
 let config = null;
 let sourceApp = null;
-const TRAY_ICON_VERSION = 'v6';
+const TRAY_ICON_VERSION = 'v7';
 
 // --------------- Config ---------------
 
@@ -200,19 +200,30 @@ function ensureTrayIcon() {
       }
     };
 
-    const tText = Math.max(0, r(0.6 * s));
-    const tWand = Math.max(1, r(0.9 * s));
-    const tSpark = Math.max(0, r(0.45 * s));
+    const sparkle = (ncx, ncy, nr) => {
+      const cix = r(ncx * s);
+      const ciy = r(ncy * s);
+      const rad = nr * s;
+      const ri = Math.floor(rad) + 1;
+      const exp = 2 / 3;
+      const thr = Math.pow(rad, exp);
+      for (let yy = -ri; yy <= ri; yy++) {
+        for (let xx = -ri; xx <= ri; xx++) {
+          if (Math.pow(Math.abs(xx), exp) + Math.pow(Math.abs(yy), exp) <= thr) {
+            set(cix + xx, ciy + yy);
+          }
+        }
+      }
+    };
 
-    // Lines of text on the left.
-    line(r(3 * s), r(10.5 * s), r(11 * s), r(10.5 * s), tText);
-    line(r(3 * s), r(14.5 * s), r(8.5 * s), r(14.5 * s), tText);
-    line(r(3 * s), r(18.5 * s), r(12 * s), r(18.5 * s), tText);
-    // Magic wand sweeping over the text.
-    line(r(6 * s), r(17 * s), r(16 * s), r(6 * s), tWand);
-    // Sparkle at the wand tip.
-    line(r(17 * s), r(2.5 * s), r(17 * s), r(7.5 * s), tSpark);
-    line(r(14.5 * s), r(5 * s), r(19.5 * s), r(5 * s), tSpark);
+    const tText = Math.max(0, r(0.55 * s));
+
+    // Lines of text.
+    line(r(3 * s), r(12.5 * s), r(12 * s), r(12.5 * s), tText);
+    line(r(3 * s), r(16 * s), r(14 * s), r(16 * s), tText);
+    line(r(3 * s), r(19.5 * s), r(9 * s), r(19.5 * s), tText);
+    // Magic sparkle.
+    sparkle(15.5, 6.5, 5.4);
   };
 
   fs.writeFileSync(iconPath, makePng(22, 22, drawIcon));

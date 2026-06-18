@@ -13,12 +13,14 @@ import { exec, execFile, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_ICON_PATH = path.join(__dirname, 'assets', 'app-icon.png');
 
 let tray = null;
 let settingsWindow = null;
 let currentAbortController = null;
 let config = null;
 let sourceApp = null;
+const TRAY_ICON_VERSION = 'v6';
 
 // --------------- Config ---------------
 
@@ -125,7 +127,8 @@ function createSettingsWindow() {
   settingsWindow = new BrowserWindow({
     width: 660,
     height: 560,
-    title: 'Text Improver — Settings',
+    title: 'TextSnap — Settings',
+    icon: fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined,
     titleBarStyle: 'hiddenInset',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -145,10 +148,8 @@ function createSettingsWindow() {
 
 function ensureTrayIcon() {
   const iconDir = path.join(app.getPath('userData'), 'tray-icons');
-  const iconPath = path.join(iconDir, 'iconTemplate.png');
-  const icon2xPath = path.join(iconDir, 'iconTemplate@2x.png');
-
-  if (fs.existsSync(iconPath) && fs.existsSync(icon2xPath)) return iconPath;
+  const iconPath = path.join(iconDir, `iconTemplate-${TRAY_ICON_VERSION}.png`);
+  const icon2xPath = path.join(iconDir, `iconTemplate-${TRAY_ICON_VERSION}@2x.png`);
 
   fs.mkdirSync(iconDir, { recursive: true });
 
@@ -157,7 +158,7 @@ function ensureTrayIcon() {
     const set = (x, y, a = 255) => {
       if (x >= 0 && x < w && y >= 0 && y < h) {
         const i = (y * w + x) * 4;
-        px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = a;
+        px[i] = 255; px[i + 1] = 255; px[i + 2] = 255; px[i + 3] = a;
       }
     };
     drawFn(set, w);
@@ -184,23 +185,34 @@ function ensureTrayIcon() {
 
   const drawIcon = (set, sz) => {
     const s = sz / 22;
-    const thick = (x0, y0, x1, y1, t = 1) => {
+    const r = Math.round;
+    const line = (x0, y0, x1, y1, t = 1) => {
       const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
       for (let i = 0; i <= steps; i++) {
         const frac = i / steps;
         const cx = Math.round(x0 + (x1 - x0) * frac);
         const cy = Math.round(y0 + (y1 - y0) * frac);
-        for (let dx = -t; dx <= t; dx++)
-          for (let dy = -t; dy <= t; dy++)
+        for (let dx = -t; dx <= t; dx++) {
+          for (let dy = -t; dy <= t; dy++) {
             set(cx + dx, cy + dy);
+          }
+        }
       }
     };
-    const r = Math.round;
-    thick(r(17 * s), r(3 * s), r(6 * s), r(14 * s), r(1.5 * s));
-    thick(r(5 * s), r(15 * s), r(3 * s), r(17 * s), r(0.8 * s));
-    set(r(2 * s), r(18 * s)); set(r(3 * s), r(18 * s));
-    thick(r(18 * s), r(2 * s), r(19 * s), r(3 * s), r(1.5 * s));
-    for (let x = r(2 * s); x <= r(19 * s); x++) { set(x, r(20 * s)); set(x, r(19 * s)); }
+
+    const tText = Math.max(0, r(0.6 * s));
+    const tWand = Math.max(1, r(0.9 * s));
+    const tSpark = Math.max(0, r(0.45 * s));
+
+    // Lines of text on the left.
+    line(r(3 * s), r(10.5 * s), r(11 * s), r(10.5 * s), tText);
+    line(r(3 * s), r(14.5 * s), r(8.5 * s), r(14.5 * s), tText);
+    line(r(3 * s), r(18.5 * s), r(12 * s), r(18.5 * s), tText);
+    // Magic wand sweeping over the text.
+    line(r(6 * s), r(17 * s), r(16 * s), r(6 * s), tWand);
+    // Sparkle at the wand tip.
+    line(r(17 * s), r(2.5 * s), r(17 * s), r(7.5 * s), tSpark);
+    line(r(14.5 * s), r(5 * s), r(19.5 * s), r(5 * s), tSpark);
   };
 
   fs.writeFileSync(iconPath, makePng(22, 22, drawIcon));
@@ -209,10 +221,8 @@ function ensureTrayIcon() {
 }
 
 function createTray() {
-  let iconPath = path.join(__dirname, 'assets', 'iconTemplate.png');
-  if (!fs.existsSync(iconPath)) {
-    iconPath = ensureTrayIcon();
-  }
+  // Prefer a fresh generated icon each launch to avoid stale tray icon caches.
+  const iconPath = ensureTrayIcon();
 
   let icon = nativeImage.createFromPath(iconPath);
   if (icon.isEmpty()) {
@@ -222,8 +232,7 @@ function createTray() {
 
   icon.setTemplateImage(true);
   tray = new Tray(icon);
-  tray.setTitle(' Improve');
-  tray.setToolTip('Text Improver');
+  tray.setToolTip('TextSnap');
 
   const contextMenu = Menu.buildFromTemplate([
     { label: 'Improve Text', accelerator: config.shortcuts.trigger, click: () => triggerImprove() },
@@ -346,15 +355,20 @@ ipcMain.handle('open-settings', () => createSettingsWindow());
 // --------------- App Lifecycle ---------------
 
 app.whenReady().then(() => {
+  if (fs.existsSync(APP_ICON_PATH)) {
+    const appIcon = nativeImage.createFromPath(APP_ICON_PATH);
+    if (!appIcon.isEmpty()) {
+      app.dock?.setIcon(appIcon);
+    }
+  }
+
   if (app.dock) app.dock.hide();
 
   loadConfig();
   createTray();
   registerShortcuts();
-
-  if (!config.models.length) {
-    createSettingsWindow();
-  }
+  // Always show settings on launch so startup has visible feedback.
+  createSettingsWindow();
 });
 
 app.on('activate', () => {

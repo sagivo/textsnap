@@ -1,4 +1,4 @@
-# Improve My Text
+# TextSnap
 
 A lightweight macOS menu bar app that improves any selected text using LLMs. Highlight text anywhere, press a shortcut, and get an improved version pasted back — powered by the [Vercel AI SDK](https://sdk.vercel.ai).
 
@@ -65,6 +65,38 @@ Each prompt template has a **name**, a **system prompt** (sets the AI's behavior
 | `⌘⇧I` *(default)* | Trigger text improvement |
 
 Change the trigger shortcut in Settings → General → Record.
+
+## Releasing
+
+`scripts/release.sh` builds a **signed** (and **notarized**, when credentials are present) macOS `.dmg` and publishes it as a GitHub release.
+
+### Prerequisites
+
+- A **Developer ID Application** certificate in your login keychain (`security find-identity -v -p codesigning`)
+- The [GitHub CLI](https://cli.github.com) authenticated (`gh auth login`)
+- For notarization: an Apple ID with an [app-specific password](https://appleid.apple.com) and your Team ID
+
+### Setup
+
+```bash
+cp .env.example .env   # then fill in APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+```
+
+`.env` is git-ignored. Any of these values can also be supplied as real environment variables, which take precedence over `.env`.
+
+### Run
+
+```bash
+# bump the version in package.json first, then:
+npm run release
+
+# options:
+npm run release -- --draft        # create the GitHub release as a draft
+npm run release -- --prerelease   # mark as a pre-release
+npm run release -- --skip-build   # reuse existing dist/ artifacts
+```
+
+The script tags the release `v<version>` (from `package.json`), verifies the code signature and Gatekeeper status, then uploads the `.dmg`. If notarization credentials are missing it still builds a signed package but warns that it isn't notarized.
 
 ## Tech Stack
 

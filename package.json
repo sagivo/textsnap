@@ -1,20 +1,55 @@
 {
-  "name": "text-improver",
+  "name": "textsnap",
   "version": "1.0.0",
   "description": "Lightweight macOS menu bar app to improve text using LLMs",
   "type": "module",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "generate-icon": "python3 generate-icon.py"
+    "generate-icon": "python3 generate-icon.py",
+    "build:mac": "electron-builder --mac",
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
-    "ai": "^4.1.0",
-    "@ai-sdk/openai": "^1.1.0",
     "@ai-sdk/anthropic": "^1.1.0",
-    "@ai-sdk/google": "^1.1.0"
+    "@ai-sdk/google": "^1.1.0",
+    "@ai-sdk/openai": "^1.1.0",
+    "ai": "^4.1.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
-    "electron": "^33.0.0"
+    "electron": "^33.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.sagiv.textsnap",
+    "productName": "TextSnap",
+    "files": [
+      "**/*",
+      "!dist/**",
+      "!scripts/**",
+      "!.env*"
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/app-icon.icns",
+      "category": "public.app-category.productivity",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false,
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAppleEventsUsageDescription": "TextSnap uses Apple Events to read your selected text and paste the improved version back."
+      }
+    },
+    "dmg": {
+      "sign": false
+    },
+    "afterSign": "build/notarize.cjs",
+    "publish": null
   }
 }

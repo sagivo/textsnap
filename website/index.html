@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TextSnap — fix your words with one keystroke</title>
+  <meta name="description" content="A tiny macOS menu bar app that improves any selected text with AI. Highlight, press ⌘⇧I, done." />
+  <link rel="icon" href="app-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- floating blobs -->
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+
+  <!-- sparkles get injected here -->
+  <div class="sparkle-layer" id="sparkles"></div>
+
+  <!-- floating "messy -> polished" word chips -->
+  <div class="word-stream" id="wordStream" aria-hidden="true"></div>
+
+  <header class="nav">
+    <a class="brand" href="#">
+      <img src="app-icon.png" alt="TextSnap icon" />
+      <span>TextSnap</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a class="btn btn-ghost" href="https://github.com/sagivo/textsnap" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="badge reveal">
+        <span class="badge-dot"></span> Lives in your menu bar
+      </div>
+      <h1 class="reveal" id="heroTitle">
+        <span id="heroLine1">Your words,</span><br />but <span class="grad" id="heroLine2">way better</span><span class="cursor-blink">.</span>
+      </h1>
+      <p class="sub reveal">
+        Highlight text <em>anywhere</em> on your Mac, tap a shortcut, and watch it
+        turn cleaner, sharper, and friendlier — right in place.
+        No windows. No copy-paste dance. 🪄
+      </p>
+
+      <div class="cta-row reveal">
+        <a class="btn btn-primary magnetic" id="downloadBtn" href="https://github.com/sagivo/textsnap/releases" target="_blank" rel="noopener">
+          <span>↓ Download for macOS</span>
+        </a>
+        <a class="btn btn-ghost" href="#how">See the magic ↓</a>
+      </div>
+
+      <div class="shortcut-hint reveal">
+        Just press
+        <span class="keys">
+          <kbd data-key>⌘</kbd><kbd data-key>⇧</kbd><kbd data-key>I</kbd>
+        </span>
+        anywhere
+      </div>
+
+      <!-- live typewriter demo -->
+      <div class="demo reveal">
+        <div class="demo-window">
+          <div class="demo-bar">
+            <span class="dot red"></span>
+            <span class="dot yellow"></span>
+            <span class="dot green"></span>
+            <span class="demo-title" id="demoMode">Improve Writing</span>
+          </div>
+          <div class="demo-body">
+            <p class="demo-label">Before</p>
+            <p class="demo-before" id="demoBefore"></p>
+            <div class="demo-zap" id="demoZap">⌘⇧I</div>
+            <p class="demo-label">After</p>
+            <p class="demo-after" id="demoAfter"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section id="how" class="steps">
+      <h2 class="reveal">Three steps. Zero friction. 🚀</h2>
+      <div class="step-grid">
+        <div class="step-card reveal">
+          <div class="step-num">1</div>
+          <h3>Select text</h3>
+          <p>In your email, Slack, browser, code editor — literally any app.</p>
+        </div>
+        <div class="step-card reveal" style="--d: 0.12s">
+          <div class="step-num">2</div>
+          <h3>Press the shortcut</h3>
+          <p>Hit <kbd>⌘⇧I</kbd> (or your own combo). The magic happens in the background.</p>
+        </div>
+        <div class="step-card reveal" style="--d: 0.24s">
+          <div class="step-num">3</div>
+          <h3>Done ✨</h3>
+          <p>The improved version is pasted right back over your selection.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section id="features" class="features">
+      <h2 class="reveal">Small app, big brain. 🧠</h2>
+      <div class="feature-grid">
+        <div class="feature reveal">
+          <div class="emoji">🌍</div>
+          <h3>Works everywhere</h3>
+          <p>Any app that supports copy &amp; paste. System-wide, always one keystroke away.</p>
+        </div>
+        <div class="feature reveal" style="--d: 0.08s">
+          <div class="emoji">🤖</div>
+          <h3>Your favorite LLM</h3>
+          <p>OpenAI, Anthropic, Google, or anything OpenAI-compatible — Groq, Together, Ollama, you name it.</p>
+        </div>
+        <div class="feature reveal" style="--d: 0.16s">
+          <div class="emoji">📝</div>
+          <h3>6 built-in prompts</h3>
+          <p>Improve Writing, Fix Grammar, Make Concise, Make Friendly, Make Professional, Simplify.</p>
+        </div>
+        <div class="feature reveal" style="--d: 0.24s">
+          <div class="emoji">🎛️</div>
+          <h3>Custom prompts</h3>
+          <p>Roll your own templates with system instructions and a <code>{text}</code> placeholder.</p>
+        </div>
+        <div class="feature reveal" style="--d: 0.32s">
+          <div class="emoji">⌨️</div>
+          <h3>Your shortcut</h3>
+          <p>Record any key combo you like. Make it muscle memory.</p>
+        </div>
+        <div class="feature reveal" style="--d: 0.4s">
+          <div class="emoji">🌗</div>
+          <h3>Dark mode</h3>
+          <p>Looks right at home, day or night. Lightweight and native-feeling.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section class="final-cta reveal">
+      <img src="app-icon.png" alt="TextSnap icon" class="final-icon" />
+      <h2>Ready to write better, faster?</h2>
+      <p>Free, open source, and it lives quietly in your menu bar.</p>
+      <a class="btn btn-primary magnetic" href="https://github.com/sagivo/textsnap/releases" target="_blank" rel="noopener">
+        <span>↓ Download for macOS</span>
+      </a>
+    </section>
+  </main>
+
+  <footer>
+    <p>Built with ☕ &amp; the <a href="https://sdk.vercel.ai" target="_blank" rel="noopener">Vercel AI SDK</a>. MIT licensed.</p>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

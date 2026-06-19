@@ -27,6 +27,16 @@
       <div id="model-form" class="item-form hidden">
         <h4 id="model-form-title">Add Model</h4>
         <div class="form-row">
+          <label>Preset</label>
+          <select id="model-preset">
+            <option value="openai-gpt-5-5">OpenAI · GPT-5.5</option>
+            <option value="anthropic-sonnet">Anthropic · Claude Sonnet 4.6</option>
+            <option value="google-gemini">Google · Gemini 3.5 Flash</option>
+            <option value="openai-compatible-llama">Compatible · Llama 3.3 70B</option>
+            <option value="custom">Custom</option>
+          </select>
+        </div>
+        <div class="form-row">
           <label>Display Name</label>
           <input type="text" id="model-name" placeholder="e.g. GPT-4o">
         </div>
@@ -50,6 +60,13 @@
         <div class="form-row">
           <label>Model ID</label>
           <input type="text" id="model-modelid" placeholder="e.g. gpt-4o, claude-3-opus-20240229">
+          <div class="hint model-id-links">
+            See available model IDs:
+            <a href="https://platform.openai.com/docs/models" data-external-link>OpenAI</a> ·
+            <a href="https://docs.anthropic.com/en/docs/about-claude/models/overview" data-external-link>Anthropic</a> ·
+            <a href="https://ai.google.dev/gemini-api/docs/models" data-external-link>Google</a> ·
+            <a href="https://openrouter.ai/models" data-external-link>OpenRouter (compatible)</a>
+          </div>
         </div>
         <div class="form-actions">
           <button id="model-save-btn" class="small-btn primary">Save</button>

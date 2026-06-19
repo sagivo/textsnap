@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, Tray, Menu, globalShortcut,
-  ipcMain, clipboard, nativeImage,
+  ipcMain, clipboard, nativeImage, shell,
 } from 'electron';
 import { generateText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -362,6 +362,7 @@ ipcMain.handle('save-config', (_, newConfig) => {
 });
 
 ipcMain.handle('open-settings', () => createSettingsWindow());
+ipcMain.handle('open-external', (_, url) => shell.openExternal(url));
 
 // --------------- App Lifecycle ---------------
 

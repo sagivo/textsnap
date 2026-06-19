@@ -3,6 +3,33 @@ let editingModelId = null;
 let editingPromptId = null;
 let recordingShortcut = false;
 
+const MODEL_PRESETS = {
+  'openai-gpt-5-5': {
+    provider: 'openai',
+    name: 'GPT-5.5',
+    modelId: 'gpt-5.5',
+    baseURL: 'https://api.openai.com/v1',
+  },
+  'anthropic-sonnet': {
+    provider: 'anthropic',
+    name: 'Claude Sonnet 4.6',
+    modelId: 'claude-sonnet-4-6',
+    baseURL: '',
+  },
+  'google-gemini': {
+    provider: 'google',
+    name: 'Gemini 3.5 Flash',
+    modelId: 'gemini-3.5-flash',
+    baseURL: '',
+  },
+  'openai-compatible-llama': {
+    provider: 'openai-compatible',
+    name: 'Llama 3.3 70B',
+    modelId: 'llama-3.3-70b-versatile',
+    baseURL: '',
+  },
+};
+
 async function init() {
   config = await window.api.getConfig();
   setupTabs();
@@ -91,6 +118,7 @@ function editModel(id) {
   if (!m) return;
   editingModelId = id;
   document.getElementById('model-form-title').textContent = 'Edit Model';
+  document.getElementById('model-preset').value = 'custom';
   document.getElementById('model-name').value = m.name;
   document.getElementById('model-provider').value = m.provider;
   document.getElementById('model-apikey').value = m.apiKey;
@@ -106,20 +134,54 @@ function updateBaseUrlVisibility() {
   row.style.display = (provider === 'openai-compatible' || provider === 'openai') ? '' : 'none';
 }
 
+function applyModelPreset(presetId) {
+  const preset = MODEL_PRESETS[presetId];
+  if (!preset) return;
+  document.getElementById('model-provider').value = preset.provider;
+  document.getElementById('model-name').value = preset.name;
+  document.getElementById('model-modelid').value = preset.modelId;
+  document.getElementById('model-baseurl').value = preset.baseURL;
+  updateBaseUrlVisibility();
+}
+
 function setupListeners() {
+  document.querySelectorAll('[data-external-link]').forEach((link) => {
+    link.addEventListener('click', async (e) => {
+      e.preventDefault();
+      await window.api.openExternal(link.href);
+    });
+  });
+
   document.getElementById('add-model-btn').addEventListener('click', () => {
     editingModelId = null;
     document.getElementById('model-form-title').textContent = 'Add Model';
-    document.getElementById('model-name').value = '';
-    document.getElementById('model-provider').value = 'openai';
+    document.getElementById('model-preset').value = 'openai-gpt-5-5';
     document.getElementById('model-apikey').value = '';
-    document.getElementById('model-baseurl').value = '';
-    document.getElementById('model-modelid').value = '';
+    applyModelPreset('openai-gpt-5-5');
     document.getElementById('model-form').classList.remove('hidden');
     updateBaseUrlVisibility();
   });
 
+  document.getElementById('model-preset').addEventListener('change', (e) => {
+    const presetId = e.target.value;
+    if (presetId !== 'custom') {
+      applyModelPreset(presetId);
+    }
+  });
+
   document.getElementById('model-provider').addEventListener('change', updateBaseUrlVisibility);
+  document.getElementById('model-provider').addEventListener('change', () => {
+    if (!editingModelId) document.getElementById('model-preset').value = 'custom';
+  });
+  document.getElementById('model-name').addEventListener('input', () => {
+    if (!editingModelId) document.getElementById('model-preset').value = 'custom';
+  });
+  document.getElementById('model-modelid').addEventListener('input', () => {
+    if (!editingModelId) document.getElementById('model-preset').value = 'custom';
+  });
+  document.getElementById('model-baseurl').addEventListener('input', () => {
+    if (!editingModelId) document.getElementById('model-preset').value = 'custom';
+  });
 
   document.getElementById('model-save-btn').addEventListener('click', () => {
     const name = document.getElementById('model-name').value.trim();

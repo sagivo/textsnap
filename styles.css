@@ -267,6 +267,19 @@ body.settings-window {
   color: var(--text-secondary);
 }
 
+.model-id-links {
+  margin-top: 6px;
+}
+
+.model-id-links a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.model-id-links a:hover {
+  text-decoration: underline;
+}
+
 .form-actions {
   display: flex;
   gap: 6px;

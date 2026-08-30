@@ -11,6 +11,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { exec, execFile, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { initUpdater, checkForUpdates, startUpdateChecker } from './updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ICON_PATH = path.join(__dirname, 'assets', 'app-icon.png');
@@ -125,8 +126,10 @@ function createSettingsWindow() {
   }
 
   settingsWindow = new BrowserWindow({
-    width: 660,
-    height: 560,
+    width: 800,
+    height: 620,
+    minWidth: 680,
+    minHeight: 520,
     title: 'TextSnap — Settings',
     icon: fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined,
     titleBarStyle: 'hiddenInset',
@@ -248,6 +251,7 @@ function createTray() {
   const contextMenu = Menu.buildFromTemplate([
     { label: 'Improve Text', accelerator: config.shortcuts.trigger, click: () => triggerImprove() },
     { type: 'separator' },
+    { label: 'Check for Updates…', click: () => checkForUpdates({ interactive: true }) },
     { label: 'Settings…', click: () => createSettingsWindow() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -379,6 +383,8 @@ app.whenReady().then(() => {
   loadConfig();
   createTray();
   registerShortcuts();
+  initUpdater((message) => tray?.setToolTip(message || 'TextSnap'));
+  startUpdateChecker();
   // Always show settings on launch so startup has visible feedback.
   createSettingsWindow();
 });

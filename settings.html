@@ -9,122 +9,195 @@
 <body class="settings-window">
   <div class="settings-titlebar"></div>
 
-  <div class="settings-container">
-    <div class="tabs">
-      <button class="tab active" data-tab="models">Models</button>
-      <button class="tab" data-tab="prompts">Prompts</button>
-      <button class="tab" data-tab="general">General</button>
-    </div>
+  <div class="settings-shell">
+    <nav class="sidebar" aria-label="Settings">
+      <button class="nav-item active" data-pane="models">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M10 3.5 16.5 7v6L10 16.5 3.5 13V7L10 3.5Z" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M10 16.5V10M10 10 3.7 6.6M10 10l6.3-3.4" stroke="currentColor" stroke-width="1.4"/>
+        </svg>
+        Models
+      </button>
+      <button class="nav-item" data-pane="prompts">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M4.5 5.5h11M4.5 10h8M4.5 14.5h5.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        Prompts
+      </button>
+      <button class="nav-item" data-pane="general">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="3.5" y="6" width="13" height="8" rx="2" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M6.5 10h.01M9 10h2M13.5 10h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        General
+      </button>
+    </nav>
 
-    <!-- Models Tab -->
-    <div class="tab-content active" id="tab-models">
-      <div class="tab-header">
-        <h3>LLM Models</h3>
-        <button id="add-model-btn" class="small-btn">+ Add Model</button>
-      </div>
-      <div id="models-list" class="items-list"></div>
-
-      <div id="model-form" class="item-form hidden">
-        <h4 id="model-form-title">Add Model</h4>
-        <div class="form-row">
-          <label>Preset</label>
-          <select id="model-preset">
-            <option value="openai-gpt-5-5">OpenAI · GPT-5.5</option>
-            <option value="anthropic-sonnet">Anthropic · Claude Sonnet 4.6</option>
-            <option value="google-gemini">Google · Gemini 3.5 Flash</option>
-            <option value="openai-compatible-llama">Compatible · Llama 3.3 70B</option>
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label>Display Name</label>
-          <input type="text" id="model-name" placeholder="e.g. GPT-4o">
-        </div>
-        <div class="form-row">
-          <label>Provider</label>
-          <select id="model-provider">
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="google">Google</option>
-            <option value="openai-compatible">OpenAI-Compatible (Groq, Together, Ollama…)</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label>API Key</label>
-          <input type="password" id="model-apikey" placeholder="sk-…">
-        </div>
-        <div class="form-row" id="baseurl-row">
-          <label>Base URL <span class="hint">(optional)</span></label>
-          <input type="text" id="model-baseurl" placeholder="https://api.openai.com/v1">
-        </div>
-        <div class="form-row">
-          <label>Model ID</label>
-          <input type="text" id="model-modelid" placeholder="e.g. gpt-4o, claude-3-opus-20240229">
-          <div class="hint model-id-links">
-            See available model IDs:
-            <a href="https://platform.openai.com/docs/models" data-external-link>OpenAI</a> ·
-            <a href="https://docs.anthropic.com/en/docs/about-claude/models/overview" data-external-link>Anthropic</a> ·
-            <a href="https://ai.google.dev/gemini-api/docs/models" data-external-link>Google</a> ·
-            <a href="https://openrouter.ai/models" data-external-link>OpenRouter (compatible)</a>
+    <main class="content">
+      <!-- Models -->
+      <section class="pane active" id="pane-models">
+        <header class="pane-header">
+          <div>
+            <h1>Models</h1>
+            <p class="lede">The LLM used when you press the shortcut.</p>
           </div>
+          <button id="add-model-btn" class="btn btn-primary">Add model</button>
+        </header>
+        <div id="models-empty" class="empty-state hidden">
+          <div class="empty-mark" aria-hidden="true">✦</div>
+          <h2>Connect a model</h2>
+          <p>Paste an API key to start rewriting selected text.</p>
+          <div class="provider-picks" id="empty-provider-picks"></div>
         </div>
-        <div class="form-actions">
-          <button id="model-save-btn" class="small-btn primary">Save</button>
-          <button id="model-cancel-btn" class="small-btn">Cancel</button>
-        </div>
-      </div>
-    </div>
+        <div id="models-list" class="rows"></div>
+      </section>
 
-    <!-- Prompts Tab -->
-    <div class="tab-content" id="tab-prompts">
-      <div class="tab-header">
-        <h3>Prompt Templates</h3>
-        <button id="add-prompt-btn" class="small-btn">+ Add Prompt</button>
-      </div>
-      <div id="prompts-list" class="items-list"></div>
+      <!-- Prompts -->
+      <section class="pane" id="pane-prompts">
+        <header class="pane-header">
+          <div>
+            <h1>Prompts</h1>
+            <p class="lede">How selected text is rewritten. Click a prompt to use it.</p>
+          </div>
+          <button id="add-prompt-btn" class="btn">Add prompt</button>
+        </header>
+        <div id="setup-banner-prompts" class="setup-banner hidden">
+          Add a model before TextSnap can run.
+          <button type="button" class="text-link" data-goto="models">Go to Models</button>
+        </div>
+        <div id="prompts-empty" class="empty-state hidden">
+          <h2>No prompts</h2>
+          <p>Add a rewrite prompt that includes a {text} placeholder.</p>
+        </div>
+        <div id="prompts-list" class="rows"></div>
+      </section>
 
-      <div id="prompt-form" class="item-form hidden">
-        <h4 id="prompt-form-title">Add Prompt</h4>
-        <div class="form-row">
-          <label>Name</label>
-          <input type="text" id="prompt-name" placeholder="e.g. Make Friendly">
+      <!-- General -->
+      <section class="pane" id="pane-general">
+        <header class="pane-header">
+          <div>
+            <h1>General</h1>
+            <p class="lede">Select text anywhere, then press the shortcut.</p>
+          </div>
+        </header>
+        <div id="setup-banner-general" class="setup-banner hidden">
+          Add a model before TextSnap can run.
+          <button type="button" class="text-link" data-goto="models">Go to Models</button>
         </div>
-        <div class="form-row">
-          <label>System Prompt</label>
-          <textarea id="prompt-system" rows="2" placeholder="You are a helpful writing assistant…"></textarea>
-        </div>
-        <div class="form-row">
-          <label>User Template <span class="hint">(use {text} as placeholder)</span></label>
-          <textarea id="prompt-template" rows="3" placeholder="Improve the following text:\n\n{text}"></textarea>
-        </div>
-        <div class="form-actions">
-          <button id="prompt-save-btn" class="small-btn primary">Save</button>
-          <button id="prompt-cancel-btn" class="small-btn">Cancel</button>
-        </div>
-      </div>
-    </div>
 
-    <!-- General Tab -->
-    <div class="tab-content" id="tab-general">
-      <h3>General</h3>
-      <div class="form-row">
-        <label>Trigger Shortcut</label>
-        <div class="shortcut-input-wrapper">
-          <input type="text" id="shortcut-input" readonly placeholder="Click and press keys…">
-          <button id="record-shortcut-btn" class="small-btn">Record</button>
+        <div class="pref-card">
+          <div class="pref-copy">
+            <h2>Shortcut</h2>
+            <p>Click the keys, then press a new combination.</p>
+          </div>
+          <button id="shortcut-btn" class="shortcut-btn" type="button" aria-label="Change shortcut">
+            <span id="shortcut-keys" class="keycaps"></span>
+          </button>
+          <p id="shortcut-status" class="shortcut-status">Click to change</p>
         </div>
-        <span class="hint">Click Record, then press your desired shortcut</span>
-      </div>
-      <div class="form-row">
-        <button id="save-general-btn" class="small-btn primary">Save</button>
+
+        <div class="pref-card">
+          <div class="pref-copy">
+            <h2>Accessibility</h2>
+            <p>TextSnap reads the current selection via macOS Accessibility.</p>
+          </div>
+          <button id="open-accessibility-btn" class="btn">Open System Settings</button>
+        </div>
+
+        <p class="about">TextSnap v1.0 · Keys and prompts stay on this Mac.</p>
+      </section>
+    </main>
+  </div>
+
+  <!-- Model sheet -->
+  <div id="model-sheet" class="sheet-root hidden" role="dialog" aria-modal="true" aria-labelledby="model-form-title">
+    <div class="sheet-backdrop" data-close-sheet></div>
+    <div class="sheet">
+      <h2 id="model-form-title">Add model</h2>
+      <p class="sheet-lede">Pick a provider, then paste an API key.</p>
+
+      <div class="field">
+        <span class="field-label">Provider</span>
+        <div class="provider-picks" id="model-provider-picks"></div>
+        <input type="hidden" id="model-preset">
+        <input type="hidden" id="model-provider">
       </div>
 
-      <div class="section-divider"></div>
-      <h3>About</h3>
-      <p class="hint">TextSnap v1.0 — Lightweight macOS text improvement powered by LLMs via the Vercel AI SDK.</p>
-      <p class="hint">Grant Accessibility permissions in System Settings → Privacy & Security → Accessibility for text capture to work.</p>
+      <div class="field">
+        <label for="model-apikey">API key</label>
+        <div class="secret-field">
+          <input type="password" id="model-apikey" placeholder="sk-…" autocomplete="off" spellcheck="false">
+          <button type="button" id="toggle-apikey" class="ghost-btn">Show</button>
+        </div>
+        <p class="field-hint">Stored only on this Mac.</p>
+      </div>
+
+      <div class="field">
+        <label for="model-name">Display name</label>
+        <input type="text" id="model-name" placeholder="e.g. GPT-5.5">
+      </div>
+
+      <div class="field">
+        <label for="model-modelid">Model ID</label>
+        <input type="text" id="model-modelid" placeholder="e.g. gpt-4o" spellcheck="false">
+        <p class="field-hint model-id-links">
+          Model IDs:
+          <a href="https://platform.openai.com/docs/models" data-external-link>OpenAI</a> ·
+          <a href="https://docs.anthropic.com/en/docs/about-claude/models/overview" data-external-link>Anthropic</a> ·
+          <a href="https://ai.google.dev/gemini-api/docs/models" data-external-link>Google</a> ·
+          <a href="https://openrouter.ai/models" data-external-link>OpenRouter</a>
+        </p>
+      </div>
+
+      <div class="field" id="baseurl-row">
+        <label for="model-baseurl">Base URL <span class="optional">optional</span></label>
+        <input type="text" id="model-baseurl" placeholder="https://api.openai.com/v1" spellcheck="false">
+      </div>
+
+      <p id="model-form-error" class="form-error hidden"></p>
+
+      <div class="sheet-actions">
+        <button type="button" id="model-cancel-btn" class="btn" data-close-sheet>Cancel</button>
+        <button type="button" id="model-save-btn" class="btn btn-primary">Save model</button>
+      </div>
     </div>
   </div>
+
+  <!-- Prompt sheet -->
+  <div id="prompt-sheet" class="sheet-root hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-form-title">
+    <div class="sheet-backdrop" data-close-sheet></div>
+    <div class="sheet">
+      <h2 id="prompt-form-title">Add prompt</h2>
+      <p class="sheet-lede">Describe the rewrite. Include {text} where the selection goes.</p>
+
+      <div class="field">
+        <label for="prompt-name">Name</label>
+        <input type="text" id="prompt-name" placeholder="e.g. Make Friendly">
+      </div>
+
+      <div class="field">
+        <label for="prompt-system">System prompt <span class="optional">optional</span></label>
+        <textarea id="prompt-system" rows="2" placeholder="You are a helpful writing assistant…"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="prompt-template">User template</label>
+        <textarea id="prompt-template" rows="4" placeholder="Improve the following text:&#10;&#10;{text}"></textarea>
+        <p class="field-hint">
+          Must include <button type="button" id="insert-text-token" class="token">{text}</button>
+        </p>
+      </div>
+
+      <p id="prompt-form-error" class="form-error hidden"></p>
+
+      <div class="sheet-actions">
+        <button type="button" id="prompt-cancel-btn" class="btn" data-close-sheet>Cancel</button>
+        <button type="button" id="prompt-save-btn" class="btn btn-primary">Save prompt</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="settings-renderer.js"></script>
 </body>

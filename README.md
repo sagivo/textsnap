@@ -5,7 +5,7 @@ A lightweight macOS menu bar app that improves any selected text using LLMs. Hig
 ## How It Works
 
 1. Select text in any app
-2. Press `⌘⇧I` (customizable)
+2. Press `⌘⇧K` (customizable)
 3. The app captures the selection, sends it to your chosen LLM, and pastes the improved text back
 
 No windows, no context-switching — it lives entirely in your menu bar.
@@ -36,9 +36,8 @@ npm start
 ### First Run
 
 1. The app appears as a menu bar icon. Click or right-click to access Settings.
-2. **Grant Accessibility permissions** — the app uses `System Events` to read selected text. Go to **System Settings → Privacy & Security → Accessibility** and add the Electron app.
-3. **Add a model** — open Settings → Models → Add Model. Enter your API key and model ID.
-4. Select text anywhere, press **⌘⇧I**, and the improved text replaces your selection.
+2. **First-run onboarding** — connect a model, grant Accessibility, then complete a live text snap in the app.
+3. Select text anywhere, press **⌘⇧K**, and the improved text replaces your selection.
 
 ## Configuration
 
@@ -62,7 +61,7 @@ Each prompt template has a **name**, a **system prompt** (sets the AI's behavior
 
 | Shortcut | Action |
 |----------|--------|
-| `⌘⇧I` *(default)* | Trigger text improvement |
+| `⌘⇧K` *(default)* | Trigger text improvement |
 
 Change the trigger shortcut in Settings → General → Record.
 

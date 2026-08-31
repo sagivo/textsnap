@@ -34,6 +34,104 @@
     </nav>
 
     <main class="content">
+      <!-- Onboarding (first run) -->
+      <section class="pane" id="pane-onboarding">
+        <div class="onboarding" id="onboarding-setup">
+          <div class="empty-mark" aria-hidden="true">✦</div>
+          <h1>Welcome to TextSnap</h1>
+          <p class="lede">Select text anywhere, press your shortcut, and TextSnap rewrites it with the AI model you connect below.</p>
+
+          <ol class="onboarding-steps">
+            <li class="step" id="onboarding-step-provider">
+              <div class="step-head">
+                <span class="step-num" aria-hidden="true">1</span>
+                <span class="step-title">Choose a provider</span>
+              </div>
+              <div class="provider-picks" id="onboarding-provider-picks"></div>
+            </li>
+
+            <li class="step step-locked" id="onboarding-step-key">
+              <div class="step-head">
+                <span class="step-num" aria-hidden="true">2</span>
+                <span class="step-title" id="onboarding-key-title">Add your API key</span>
+              </div>
+              <div class="step-body field hidden" id="onboarding-key-field">
+                <div class="secret-field">
+                  <input type="password" id="onboarding-apikey" placeholder="sk-…" autocomplete="off" spellcheck="false">
+                  <button type="button" id="toggle-onboarding-key" class="ghost-btn">Show</button>
+                </div>
+                <p class="field-hint">
+                  <a id="onboarding-key-link" href="https://platform.openai.com/api-keys" data-external-link>Get an OpenAI key ↗</a>
+                  · Stored only on this Mac. <span id="onboarding-default-hint"></span>
+                </p>
+              </div>
+            </li>
+          </ol>
+
+          <p id="onboarding-error" class="form-error hidden"></p>
+
+          <div class="sheet-actions">
+            <button type="button" id="onboarding-continue-btn" class="btn btn-primary" disabled>Continue</button>
+          </div>
+        </div>
+
+        <div class="onboarding hidden" id="onboarding-permissions">
+          <div class="empty-mark" aria-hidden="true">⌘</div>
+          <h1>Allow Accessibility</h1>
+          <p class="lede">TextSnap reads the text you highlight and pastes the rewrite back. macOS requires Accessibility for that.</p>
+
+          <div class="perm-card" id="perm-card">
+            <div class="perm-status" id="perm-status">
+              <span class="perm-dot"></span>
+              Accessibility is off
+            </div>
+            <p class="perm-copy" id="perm-copy">Open System Settings, find TextSnap, and turn it on. Come back here when you have.</p>
+          </div>
+
+          <div class="sheet-actions">
+            <button type="button" id="perm-enable-btn" class="btn btn-primary">Open System Settings</button>
+          </div>
+          <p class="onboarding-next" id="perm-hint">We'll continue as soon as it's on.</p>
+        </div>
+
+        <div class="onboarding onboarding-tutorial hidden" id="onboarding-tutorial">
+          <div class="empty-mark" aria-hidden="true">✦</div>
+          <h1>Try your first snap</h1>
+          <p class="lede">Highlight the messy sentence, then press the shortcut. It rewrites in place — same as in any other app.</p>
+
+          <ol class="onboarding-steps">
+            <li class="step" id="tutorial-step-select">
+              <div class="step-head">
+                <span class="step-num" aria-hidden="true">1</span>
+                <span class="step-title">Highlight the text</span>
+              </div>
+              <p class="tutorial-sample" id="tutorial-sample">lets meet tommorow at 3, i think itll work out good.</p>
+            </li>
+            <li class="step step-locked" id="tutorial-step-shortcut">
+              <div class="step-head">
+                <span class="step-num" aria-hidden="true">2</span>
+                <span class="step-title">Press the shortcut</span>
+              </div>
+              <div class="tutorial-keys keycaps" id="tutorial-keys"></div>
+            </li>
+            <li class="step step-locked" id="tutorial-step-watch">
+              <div class="step-head">
+                <span class="step-num" aria-hidden="true">3</span>
+                <span class="step-title" id="tutorial-watch-title">Watch it rewrite</span>
+              </div>
+            </li>
+          </ol>
+
+          <p id="tutorial-error" class="form-error hidden"></p>
+          <p class="onboarding-next" id="tutorial-hint">Select the sentence to begin.</p>
+
+          <div class="sheet-actions">
+            <button type="button" id="tutorial-done-btn" class="btn btn-primary" disabled>Start using TextSnap</button>
+          </div>
+          <button type="button" id="tutorial-skip-btn" class="text-link onboarding-skip">Skip for now</button>
+        </div>
+      </section>
+
       <!-- Models -->
       <section class="pane active" id="pane-models">
         <header class="pane-header">

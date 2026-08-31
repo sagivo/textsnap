@@ -5,6 +5,21 @@ let recordingShortcut = false;
 let pendingDelete = null;
 let toastTimer = null;
 let recordHandler = null;
+let onboardingPreset = null;
+let permPollTimer = null;
+let permOpenedSettings = false;
+let tutorialBusy = false;
+let tutorialDone = false;
+let streamTarget = null;
+
+const TUTORIAL_SAMPLE = 'lets meet tommorow at 3, i think itll work out good.';
+
+const ONBOARDING_PROVIDERS = ['openai-gpt-5-6-luna', 'anthropic-sonnet'];
+
+const ONBOARDING_KEY_HINTS = {
+  openai: { label: 'OpenAI', url: 'https://platform.openai.com/api-keys', placeholder: 'sk-…' },
+  anthropic: { label: 'Anthropic', url: 'https://console.anthropic.com/settings/keys', placeholder: 'sk-ant-…' },
+};
 
 const PROVIDERS = [
   { preset: 'openai-gpt-5-6-luna', provider: 'openai', label: 'OpenAI', swatch: 'openai' },
@@ -22,8 +37,8 @@ const MODEL_PRESETS = {
   },
   'anthropic-sonnet': {
     provider: 'anthropic',
-    name: 'Claude Sonnet 4.6',
-    modelId: 'claude-sonnet-4-6',
+    name: 'Claude Sonnet 5',
+    modelId: 'claude-sonnet-5',
     baseURL: '',
   },
   'google-gemini': {
@@ -57,6 +72,8 @@ async function init() {
   renderProviderPicks(document.getElementById('model-provider-picks'), { selectable: true });
   renderProviderPicks(document.getElementById('empty-provider-picks'), { selectable: false });
   setupNav();
+  setupOnboarding();
+  await resumeOnboarding();
   renderAll();
   setupListeners();
   renderShortcut();
@@ -81,6 +98,379 @@ function showPane(id) {
   document.querySelectorAll('.pane').forEach((p) => {
     p.classList.toggle('active', p.id === `pane-${id}`);
   });
+}
+
+function setupOnboarding() {
+  const root = document.getElementById('onboarding-provider-picks');
+  ONBOARDING_PROVIDERS.forEach((presetId) => {
+    const p = PROVIDERS.find((x) => x.preset === presetId);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pick';
+    btn.dataset.preset = presetId;
+    btn.innerHTML = `<span class="swatch ${p.swatch}"></span>${p.label}`;
+    btn.addEventListener('click', () => chooseOnboardingProvider(presetId));
+    root.appendChild(btn);
+  });
+
+  const keyInput = document.getElementById('onboarding-apikey');
+  keyInput.addEventListener('input', updateOnboardingState);
+  keyInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finishOnboarding();
+  });
+  document.getElementById('toggle-onboarding-key').addEventListener('click', () => {
+    const show = keyInput.type === 'password';
+    keyInput.type = show ? 'text' : 'password';
+    document.getElementById('toggle-onboarding-key').textContent = show ? 'Hide' : 'Show';
+  });
+  document.getElementById('onboarding-continue-btn').addEventListener('click', finishOnboarding);
+
+  document.getElementById('perm-enable-btn').addEventListener('click', onPermButton);
+  document.getElementById('tutorial-done-btn').addEventListener('click', completeOnboarding);
+  document.getElementById('tutorial-skip-btn').addEventListener('click', completeOnboarding);
+
+  const sample = document.getElementById('tutorial-sample');
+  let sampleDown = null;
+  sample.addEventListener('mousedown', (e) => {
+    sampleDown = { x: e.clientX, y: e.clientY };
+  });
+  sample.addEventListener('mouseup', (e) => {
+    if (!sampleDown || tutorialBusy || tutorialDone) return;
+    const moved = Math.abs(e.clientX - sampleDown.x) + Math.abs(e.clientY - sampleDown.y);
+    sampleDown = null;
+    if (moved > 4) return;
+    const range = document.createRange();
+    range.selectNodeContents(sample);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    updateTutorialSelection();
+  });
+
+  document.addEventListener('selectionchange', () => {
+    if (document.getElementById('onboarding-tutorial').classList.contains('hidden')) return;
+    updateTutorialSelection();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (document.getElementById('onboarding-tutorial').classList.contains('hidden')) return;
+    if (eventMatchesShortcut(e, config.shortcuts.trigger)) {
+      e.preventDefault();
+      runTutorialSnap();
+    }
+  });
+
+  window.api.onTutorialShortcut(() => runTutorialSnap());
+  window.api.onImproveChunk((text) => {
+    if (streamTarget) streamTarget.textContent = text;
+  });
+}
+
+function chooseOnboardingProvider(presetId) {
+  const preset = MODEL_PRESETS[presetId];
+  if (!preset) return;
+  onboardingPreset = presetId;
+  document.querySelectorAll('#onboarding-provider-picks .pick').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.preset === presetId);
+  });
+  document.getElementById('onboarding-step-provider').classList.add('done');
+
+  const hint = ONBOARDING_KEY_HINTS[preset.provider] || ONBOARDING_KEY_HINTS.openai;
+  const keyField = document.getElementById('onboarding-key-field');
+  const wasHidden = keyField.classList.contains('hidden');
+  keyField.classList.remove('hidden');
+  document.getElementById('onboarding-step-key').classList.remove('step-locked');
+  document.getElementById('onboarding-key-title').textContent = `Paste your ${hint.label} key`;
+  const link = document.getElementById('onboarding-key-link');
+  link.href = hint.url;
+  link.textContent = `Get your ${hint.label} key ↗`;
+  document.getElementById('onboarding-apikey').placeholder = hint.placeholder;
+  document.getElementById('onboarding-default-hint').textContent =
+    `${preset.name} becomes your default model — change it anytime.`;
+  hideError('onboarding-error');
+  updateOnboardingState();
+  if (wasHidden) document.getElementById('onboarding-apikey').focus();
+}
+
+function updateOnboardingState() {
+  const apiKey = document.getElementById('onboarding-apikey').value.trim();
+  const ready = Boolean(onboardingPreset && apiKey);
+  document.getElementById('onboarding-continue-btn').disabled = !ready;
+  document.getElementById('onboarding-step-key').classList.toggle('done', Boolean(apiKey));
+}
+
+async function finishOnboarding() {
+  if (!onboardingPreset) {
+    showError('onboarding-error', 'Choose OpenAI or Anthropic to continue.');
+    return;
+  }
+  const preset = MODEL_PRESETS[onboardingPreset];
+  const apiKey = document.getElementById('onboarding-apikey').value.trim();
+  if (!apiKey) {
+    showError('onboarding-error', 'Paste an API key to continue.');
+    document.getElementById('onboarding-apikey').focus();
+    return;
+  }
+
+  const id = 'model_' + Date.now();
+  config.models.push({
+    id,
+    name: preset.name,
+    provider: preset.provider,
+    apiKey,
+    baseURL: preset.baseURL,
+    modelId: preset.modelId,
+  });
+  config.activeModelId = id;
+  onboardingPreset = null;
+  await advanceOnboarding('permissions');
+}
+
+async function resumeOnboarding() {
+  if (config.onboardingComplete || config.onboardingStep === 'done') return false;
+  if (!config.models.length) {
+    showOnboardingScreen('setup');
+    return true;
+  }
+  const trusted = await window.api.checkAccessibility();
+  if (!trusted) {
+    showOnboardingScreen('permissions');
+    return true;
+  }
+  if (config.onboardingStep !== 'tutorial') {
+    config.onboardingStep = 'tutorial';
+    await save();
+  }
+  showOnboardingScreen('tutorial');
+  return true;
+}
+
+function showOnboardingScreen(id) {
+  document.getElementById('onboarding-setup').classList.toggle('hidden', id !== 'setup');
+  document.getElementById('onboarding-permissions').classList.toggle('hidden', id !== 'permissions');
+  document.getElementById('onboarding-tutorial').classList.toggle('hidden', id !== 'tutorial');
+  document.querySelector('.sidebar').classList.add('hidden');
+  showPane('onboarding');
+  if (id === 'permissions') startPermPoll();
+  else stopPermPoll();
+  if (id === 'tutorial') startTutorial();
+  else window.api.setTutorialActive(false);
+}
+
+async function advanceOnboarding(step) {
+  config.onboardingStep = step;
+  await save();
+  if (step === 'permissions') {
+    const trusted = await window.api.checkAccessibility();
+    if (trusted) {
+      await advanceOnboarding('tutorial');
+      return;
+    }
+    showOnboardingScreen('permissions');
+    return;
+  }
+  showOnboardingScreen(step);
+}
+
+function startPermPoll() {
+  stopPermPoll();
+  updatePermUI().then(() => {
+    if (document.getElementById('onboarding-permissions').classList.contains('hidden')) return;
+    if (document.getElementById('perm-card').classList.contains('is-on')) return;
+    permPollTimer = setInterval(updatePermUI, 900);
+  });
+}
+
+function stopPermPoll() {
+  if (permPollTimer) {
+    clearInterval(permPollTimer);
+    permPollTimer = null;
+  }
+}
+
+async function updatePermUI() {
+  const trusted = await window.api.checkAccessibility();
+  const card = document.getElementById('perm-card');
+  const status = document.getElementById('perm-status');
+  const copy = document.getElementById('perm-copy');
+  const btn = document.getElementById('perm-enable-btn');
+  const hint = document.getElementById('perm-hint');
+  card.classList.toggle('is-on', trusted);
+  if (trusted) {
+    status.innerHTML = '<span class="perm-dot"></span>Accessibility is on';
+    copy.textContent = 'Restart TextSnap so the permission takes effect.';
+    btn.textContent = 'Restart TextSnap';
+    hint.textContent = 'This only takes a moment.';
+    stopPermPoll();
+  } else if (permOpenedSettings) {
+    status.innerHTML = '<span class="perm-dot"></span>Waiting for Accessibility';
+    copy.textContent = 'Turn TextSnap on in the list, then restart. We’ll pick up here.';
+    btn.textContent = 'Restart TextSnap';
+    hint.textContent = 'If the switch is already on, restart now.';
+  } else {
+    status.innerHTML = '<span class="perm-dot"></span>Accessibility is off';
+    copy.textContent = 'Open System Settings, find TextSnap, and turn it on. Come back here when you have.';
+    btn.textContent = 'Open System Settings';
+    hint.textContent = "We'll continue as soon as it's on.";
+  }
+}
+
+async function onPermButton() {
+  if (permOpenedSettings || await window.api.checkAccessibility()) {
+    config.onboardingStep = 'tutorial';
+    await save();
+    await window.api.relaunchApp();
+    return;
+  }
+  permOpenedSettings = true;
+  await window.api.promptAccessibility();
+  await window.api.openAccessibilitySettings();
+  await updatePermUI();
+  startPermPoll();
+}
+
+function startTutorial() {
+  const sample = document.getElementById('tutorial-sample');
+  sample.textContent = TUTORIAL_SAMPLE;
+  sample.classList.remove('is-selected', 'is-rewriting', 'is-done', 'nudge');
+  tutorialBusy = false;
+  tutorialDone = false;
+  streamTarget = null;
+  document.getElementById('tutorial-step-select').classList.remove('done');
+  document.getElementById('tutorial-step-shortcut').classList.add('step-locked');
+  document.getElementById('tutorial-step-shortcut').classList.remove('done');
+  document.getElementById('tutorial-step-watch').classList.add('step-locked');
+  document.getElementById('tutorial-step-watch').classList.remove('done');
+  document.getElementById('tutorial-watch-title').textContent = 'Watch it rewrite';
+  document.getElementById('tutorial-done-btn').disabled = true;
+  hideError('tutorial-error');
+  renderTutorialKeys();
+  updateTutorialSelection();
+  window.api.setTutorialActive(true);
+}
+
+function renderTutorialKeys() {
+  const root = document.getElementById('tutorial-keys');
+  root.innerHTML = '';
+  shortcutParts(config.shortcuts.trigger).forEach((part) => {
+    const k = document.createElement('span');
+    k.className = 'kbd';
+    k.textContent = part;
+    root.appendChild(k);
+  });
+}
+
+function sampleHasSelection() {
+  const sample = document.getElementById('tutorial-sample');
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !sel.toString().trim()) return false;
+  return sample.contains(sel.anchorNode);
+}
+
+function updateTutorialSelection() {
+  if (tutorialDone || tutorialBusy) return;
+  const has = sampleHasSelection();
+  document.getElementById('tutorial-sample').classList.toggle('is-selected', has);
+  document.getElementById('tutorial-step-select').classList.toggle('done', has);
+  document.getElementById('tutorial-step-shortcut').classList.toggle('step-locked', !has);
+  document.getElementById('tutorial-keys').classList.toggle('is-waiting', has);
+  setTutorialHint(has ? 'Now press the shortcut.' : 'Select the sentence to begin.');
+}
+
+function setTutorialHint(text) {
+  document.getElementById('tutorial-hint').textContent = text;
+}
+
+function nudgeSelect() {
+  const sample = document.getElementById('tutorial-sample');
+  sample.classList.remove('nudge');
+  void sample.offsetWidth;
+  sample.classList.add('nudge');
+  setTutorialHint('Highlight the sentence first, then press the shortcut.');
+}
+
+function eventMatchesShortcut(e, accel) {
+  const parts = accel.split('+');
+  const needMeta = parts.includes('CommandOrControl') || parts.includes('Command') || parts.includes('Cmd');
+  const needAlt = parts.includes('Alt') || parts.includes('Option');
+  const needShift = parts.includes('Shift');
+  const key = parts.find((p) => !['CommandOrControl', 'Command', 'Cmd', 'Control', 'Ctrl', 'Alt', 'Option', 'Shift'].includes(p));
+  if (needMeta !== (e.metaKey || e.ctrlKey)) return false;
+  if (needAlt !== e.altKey) return false;
+  if (needShift !== e.shiftKey) return false;
+  const pressed = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  return pressed.toLowerCase() === String(key).toLowerCase();
+}
+
+async function runTutorialSnap() {
+  if (tutorialBusy || tutorialDone) return;
+  const sample = document.getElementById('tutorial-sample');
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !sample.contains(sel.anchorNode) || !sel.toString().trim()) {
+    nudgeSelect();
+    return;
+  }
+
+  const text = sel.toString();
+  const range = sel.getRangeAt(0).cloneRange();
+  tutorialBusy = true;
+  hideError('tutorial-error');
+  document.getElementById('tutorial-step-select').classList.add('done');
+  document.getElementById('tutorial-step-shortcut').classList.remove('step-locked');
+  document.getElementById('tutorial-step-shortcut').classList.add('done');
+  document.getElementById('tutorial-keys').classList.remove('is-waiting');
+  document.getElementById('tutorial-step-watch').classList.remove('step-locked');
+  document.getElementById('tutorial-watch-title').textContent = 'Rewriting…';
+  sample.classList.add('is-rewriting');
+  sample.classList.remove('is-selected');
+  setTutorialHint('Watch the words change.');
+
+  range.deleteContents();
+  const node = document.createTextNode('');
+  range.insertNode(node);
+  streamTarget = node;
+  sel.removeAllRanges();
+
+  try {
+    const result = await window.api.improveText(text, { promptId: 'grammar' });
+    if (result) node.textContent = result;
+    if (!node.textContent.trim()) throw new Error('Empty response');
+    finishTutorialSnap();
+  } catch {
+    tutorialBusy = false;
+    streamTarget = null;
+    sample.classList.remove('is-rewriting');
+    sample.textContent = TUTORIAL_SAMPLE;
+    document.getElementById('tutorial-step-shortcut').classList.remove('done');
+    document.getElementById('tutorial-step-watch').classList.add('step-locked');
+    document.getElementById('tutorial-watch-title').textContent = 'Watch it rewrite';
+    showError('tutorial-error', 'Couldn’t rewrite that. Check your API key and try again.');
+    setTutorialHint('Select the text and press the shortcut to retry.');
+  }
+}
+
+function finishTutorialSnap() {
+  tutorialBusy = false;
+  tutorialDone = true;
+  streamTarget = null;
+  const sample = document.getElementById('tutorial-sample');
+  sample.classList.remove('is-rewriting', 'is-selected');
+  sample.classList.add('is-done');
+  document.getElementById('tutorial-step-watch').classList.add('done');
+  document.getElementById('tutorial-watch-title').textContent = 'It rewrote live';
+  document.getElementById('tutorial-done-btn').disabled = false;
+  setTutorialHint('That’s a text snap. It works the same in Mail, Slack, anywhere.');
+}
+
+async function completeOnboarding() {
+  stopPermPoll();
+  window.api.setTutorialActive(false);
+  config.onboardingStep = 'done';
+  config.onboardingComplete = true;
+  await save();
+  document.querySelector('.sidebar').classList.remove('hidden');
+  renderAll();
+  showPane('models');
+  toast('You’re ready');
 }
 
 function updateSetupBanners() {
@@ -159,9 +549,11 @@ function renderModels() {
   if (!hasModels) return;
 
   config.models.forEach((m) => {
+    const providerCls = { openai: 'openai', anthropic: 'anthropic', google: 'google', 'openai-compatible': 'compatible' }[m.provider] || 'compatible';
     list.appendChild(buildRow({
       active: m.id === config.activeModelId,
       title: m.name,
+      titleSwatch: providerCls,
       sub: `${PROVIDER_LABELS[m.provider] || m.provider} · ${m.modelId}`,
       onSelect: () => {
         if (config.activeModelId === m.id) return;
@@ -192,7 +584,7 @@ function renderPrompts() {
     list.appendChild(buildRow({
       active: p.id === config.activePromptId,
       title: p.name,
-      sub: p.system || p.template.replace(/\s+/g, ' '),
+      sub: highlightToken(p.system || p.template.replace(/\s+/g, ' ')),
       onSelect: () => {
         if (config.activePromptId === p.id) return;
         config.activePromptId = p.id;
@@ -207,18 +599,19 @@ function renderPrompts() {
   });
 }
 
-function buildRow({ active, title, sub, onSelect, onEdit, onDelete, confirming }) {
+function buildRow({ active, title, titleSwatch, sub, onSelect, onEdit, onDelete, confirming }) {
   const row = document.createElement('div');
   row.className = 'row' + (active ? ' active' : '');
 
   const main = document.createElement('button');
   main.type = 'button';
   main.className = 'row-main';
+  const swatch = titleSwatch ? `<span class="swatch ${titleSwatch}"></span>` : '';
   main.innerHTML = `
     <span class="radio" aria-hidden="true"></span>
     <span class="row-info">
-      <span class="row-title">${esc(title)}</span>
-      <span class="row-sub">${esc(truncate(sub, 72))}</span>
+      <span class="row-title">${swatch}${esc(title)}</span>
+      <span class="row-sub">${sub}</span>
     </span>
   `;
   main.addEventListener('click', onSelect);
@@ -440,7 +833,7 @@ function setupListeners() {
 
   document.getElementById('shortcut-btn').addEventListener('click', startRecording);
   document.getElementById('open-accessibility-btn').addEventListener('click', () => {
-    window.api.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    window.api.openAccessibilitySettings();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -582,6 +975,14 @@ function esc(str) {
   const d = document.createElement('div');
   d.textContent = str ?? '';
   return d.innerHTML;
+}
+
+// Escape first, then wrap the literal {text} token so it stands out. Safe: esc() runs first.
+function highlightToken(str) {
+  return esc(truncate(str, 72)).replace(
+    /\{text\}/g,
+    '<span class="token-static">{text}</span>',
+  );
 }
 
 function truncate(str, len) {

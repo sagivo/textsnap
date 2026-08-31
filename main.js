@@ -1,8 +1,8 @@
 import {
   app, BrowserWindow, Tray, Menu, globalShortcut,
-  ipcMain, clipboard, nativeImage, shell,
+  ipcMain, clipboard, nativeImage, shell, systemPreferences,
 } from 'electron';
-import { generateText } from 'ai';
+import { generateText, streamText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -21,6 +21,7 @@ let settingsWindow = null;
 let currentAbortController = null;
 let config = null;
 let sourceApp = null;
+let tutorialActive = false;
 const TRAY_ICON_VERSION = 'v7';
 
 // --------------- Config ---------------
@@ -70,8 +71,10 @@ const DEFAULT_CONFIG = {
   ],
   activePromptId: 'improve',
   shortcuts: {
-    trigger: 'CommandOrControl+Shift+I',
+    trigger: 'CommandOrControl+Shift+K',
   },
+  onboardingStep: 'setup',
+  onboardingComplete: false,
 };
 
 function loadConfig() {
@@ -80,6 +83,17 @@ function loadConfig() {
       const data = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8'));
       config = { ...DEFAULT_CONFIG, ...data };
       if (!config.prompts?.length) config.prompts = DEFAULT_CONFIG.prompts;
+      let migrated = false;
+      if (config.shortcuts?.trigger === 'CommandOrControl+Shift+I') {
+        config.shortcuts.trigger = 'CommandOrControl+Shift+K';
+        migrated = true;
+      }
+      if (data.onboardingComplete === undefined && data.onboardingStep === undefined) {
+        config.onboardingComplete = config.models.length > 0;
+        config.onboardingStep = config.onboardingComplete ? 'done' : 'setup';
+        migrated = true;
+      }
+      if (migrated) saveConfig();
     } else {
       config = structuredClone(DEFAULT_CONFIG);
       saveConfig();
@@ -144,6 +158,7 @@ function createSettingsWindow() {
   settingsWindow.loadFile('settings.html');
   settingsWindow.on('closed', () => {
     settingsWindow = null;
+    tutorialActive = false;
   });
 }
 
@@ -274,7 +289,25 @@ function registerShortcuts() {
 
 // --------------- Text Capture & Improve ---------------
 
+function isAccessibilityTrusted() {
+  if (process.platform !== 'darwin') return true;
+  return systemPreferences.isTrustedAccessibilityClient(false);
+}
+
+function promptAccessibilityTrust() {
+  if (process.platform !== 'darwin') return true;
+  return systemPreferences.isTrustedAccessibilityClient(true);
+}
+
+const ACCESSIBILITY_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+
 function triggerImprove() {
+  if (tutorialActive && settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.webContents.send('tutorial-shortcut');
+    return;
+  }
+
   const savedClipboard = clipboard.readText();
 
   try {
@@ -367,6 +400,50 @@ ipcMain.handle('save-config', (_, newConfig) => {
 
 ipcMain.handle('open-settings', () => createSettingsWindow());
 ipcMain.handle('open-external', (_, url) => shell.openExternal(url));
+
+ipcMain.handle('check-accessibility', () => isAccessibilityTrusted());
+ipcMain.handle('prompt-accessibility', () => promptAccessibilityTrust());
+ipcMain.handle('open-accessibility-settings', () => shell.openExternal(ACCESSIBILITY_SETTINGS_URL));
+
+ipcMain.handle('relaunch-app', () => {
+  app.relaunch();
+  app.exit(0);
+});
+
+ipcMain.handle('set-tutorial-active', (_, active) => {
+  tutorialActive = Boolean(active);
+  return true;
+});
+
+ipcMain.handle('improve-text', async (event, text, opts = {}) => {
+  const modelConfig = config.models.find((m) => m.id === config.activeModelId);
+  if (!modelConfig) throw new Error('No model configured');
+  const prompt = config.prompts.find((p) => p.id === (opts.promptId || config.activePromptId))
+    || config.prompts.find((p) => p.id === config.activePromptId);
+  if (!prompt) throw new Error('No prompt selected');
+  if (!text || !String(text).trim()) throw new Error('No text selected');
+
+  if (currentAbortController) currentAbortController.abort();
+  currentAbortController = new AbortController();
+
+  try {
+    const model = createModel(modelConfig);
+    const result = streamText({
+      model,
+      system: prompt.system,
+      prompt: prompt.template.replace('{text}', text),
+      abortSignal: currentAbortController.signal,
+    });
+    let out = '';
+    for await (const delta of result.textStream) {
+      out += delta;
+      event.sender.send('improve-chunk', out);
+    }
+    return out.trim();
+  } finally {
+    currentAbortController = null;
+  }
+});
 
 // --------------- App Lifecycle ---------------
 

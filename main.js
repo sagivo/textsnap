@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, Tray, Menu, globalShortcut,
-  ipcMain, clipboard, nativeImage, shell, systemPreferences, Notification,
+  ipcMain, clipboard, nativeImage, shell, systemPreferences, Notification, dialog,
 } from 'electron';
 import { generateText, streamText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -9,7 +9,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { exec, execFile, execSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { initUpdater, checkForUpdates, startUpdateChecker } from './updater.js';
 
@@ -299,14 +299,23 @@ function createTray() {
 
 function registerShortcuts() {
   globalShortcut.unregisterAll();
+  const shortcut = config.shortcuts.trigger;
+  let registered = false;
+  let reason = '';
   try {
-    globalShortcut.register(config.shortcuts.trigger, triggerImprove);
+    registered = globalShortcut.register(shortcut, triggerImprove);
   } catch (e) {
-    console.error('Failed to register shortcut:', e.message);
+    reason = e.message;
+  }
+  if (!registered) {
+    reportError(
+      'Shortcut not available',
+      `${shortcut.replace('CommandOrControl', 'Cmd')} couldn't be registered${reason ? ` (${reason})` : ''}. Another app may be using it. Click to pick a different shortcut in Settings.`,
+    );
   }
 }
 
-// --------------- Text Capture & Improve ---------------
+// --------------- Permissions ---------------
 
 function isAccessibilityTrusted() {
   if (process.platform !== 'darwin') return true;
@@ -321,91 +330,198 @@ function promptAccessibilityTrust() {
 const ACCESSIBILITY_SETTINGS_URL =
   'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
 
+// --------------- Error Reporting ---------------
+
+const LOG_PATH = path.join(app.getPath('userData'), 'textsnap.log');
+// Keep references so notifications aren't garbage-collected before a click.
+const activeNotifications = new Set();
+
+function logLine(level, message) {
+  const line = `${new Date().toISOString()} [${level}] ${message}\n`;
+  try {
+    fs.appendFileSync(LOG_PATH, line);
+  } catch {
+    // Logging must never break the app.
+  }
+}
+
+// Show which step of the improve flow failed and why. `onClick` lets the
+// notification jump straight to the place the user can fix it.
+function reportError(step, detail, onClick = () => createSettingsWindow()) {
+  const message = String(detail || 'Unknown error').trim();
+  console.error(`[${step}] ${message}`);
+  logLine('error', `${step}: ${message}`);
+
+  if (!Notification.isSupported()) {
+    dialog.showErrorBox(`TextSnap: ${step}`, message);
+    return;
+  }
+  const notification = new Notification({
+    title: `TextSnap: ${step}`,
+    body: message.length > 240 ? `${message.slice(0, 237)}...` : message,
+  });
+  activeNotifications.add(notification);
+  const release = () => activeNotifications.delete(notification);
+  notification.on('click', () => {
+    release();
+    onClick?.();
+  });
+  notification.on('close', release);
+  notification.show();
+}
+
+function openAccessibilitySettings() {
+  shell.openExternal(ACCESSIBILITY_SETTINGS_URL);
+}
+
+// Pull a readable reason out of AI SDK / provider errors.
+function describeApiError(e, modelConfig) {
+  const label = modelConfig.name || modelConfig.modelId;
+  let reason = e?.message || String(e);
+  if (e?.responseBody) {
+    try {
+      const body = JSON.parse(e.responseBody);
+      reason = body?.error?.message || body?.message || reason;
+    } catch {
+      // Keep the SDK's message.
+    }
+  }
+  if (e?.cause?.code) reason = `${reason} (${e.cause.code})`;
+  const status = e?.statusCode ? `${e.statusCode} ` : '';
+  return `${label}: ${status}${reason}`;
+}
+
+function runOsascript(script) {
+  return new Promise((resolve, reject) => {
+    execFile('osascript', ['-e', script], { encoding: 'utf8' }, (err, stdout, stderr) => {
+      if (err) {
+        reject(new Error((stderr || err.message).trim()));
+      } else {
+        resolve(stdout.trim());
+      }
+    });
+  });
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// --------------- Text Capture & Improve ---------------
+
 function triggerImprove() {
   if (tutorialActive && settingsWindow && !settingsWindow.isDestroyed()) {
     settingsWindow.webContents.send('tutorial-shortcut');
     return;
   }
-
-  const savedClipboard = clipboard.readText();
-
-  try {
-    const stdout = execSync(
-      'osascript -e \'tell application "System Events" to get name of first application process whose frontmost is true\'',
-      { encoding: 'utf8' },
-    );
-    if (stdout) {
-      const appName = stdout.trim();
-      if (appName !== 'Electron' && appName !== app.name) {
-        sourceApp = appName;
-      }
-    }
-  } catch {
-    // Ignore
-  }
-
-  setTimeout(() => {
-    exec(
-      'osascript -e \'tell application "System Events" to keystroke "c" using command down\'',
-      () => {
-        setTimeout(async () => {
-          const selectedText = clipboard.readText();
-          clipboard.writeText(savedClipboard);
-
-          if (selectedText && selectedText !== savedClipboard) {
-            await improveAndReplace(selectedText);
-          }
-        }, 250);
-      },
-    );
-  }, 150);
+  runImprove().catch((e) => reportError('Unexpected error', e?.message || e));
 }
 
-async function improveAndReplace(text) {
+async function runImprove() {
   const modelConfig = config.models.find((m) => m.id === config.activeModelId);
   if (!modelConfig) {
-    console.error('No model configured');
+    reportError('No model selected', 'Add a model in Settings and make it active. Click to open Settings.');
     return;
   }
-
   const prompt = config.prompts.find((p) => p.id === config.activePromptId);
   if (!prompt) {
-    console.error('No prompt selected');
+    reportError('No prompt selected', 'Pick a prompt in Settings. Click to open Settings.');
+    return;
+  }
+  if (!isAccessibilityTrusted()) {
+    reportError(
+      'Accessibility permission needed',
+      'TextSnap needs Accessibility access to copy and paste your text. Click to open System Settings, enable TextSnap, then try again.',
+      openAccessibilitySettings,
+    );
     return;
   }
 
+  // 1. Remember which app to paste back into.
+  sourceApp = null;
+  try {
+    const appName = await runOsascript(
+      'tell application "System Events" to get name of first application process whose frontmost is true',
+    );
+    if (appName && appName !== 'Electron' && appName !== app.name) sourceApp = appName;
+  } catch (e) {
+    reportError(
+      'Couldn’t detect the active app',
+      `${e.message}\nAllow TextSnap to control "System Events" in System Settings › Privacy & Security › Automation.`,
+      openAccessibilitySettings,
+    );
+    return;
+  }
+  if (!sourceApp) {
+    reportError('Couldn’t detect the active app', 'Click into the text you want to improve, then press the shortcut again.', null);
+    return;
+  }
+
+  // 2. Copy the selection. Clear the clipboard first so we can tell "nothing
+  // selected" apart from "selection equals what was already copied".
+  const savedClipboard = clipboard.readText();
+  clipboard.clear();
+  let selectedText = '';
+  try {
+    await sleep(150);
+    await runOsascript('tell application "System Events" to keystroke "c" using command down');
+    await sleep(250);
+    selectedText = clipboard.readText();
+  } catch (e) {
+    clipboard.writeText(savedClipboard);
+    reportError('Couldn’t copy the selected text', e.message, openAccessibilitySettings);
+    return;
+  }
+  clipboard.writeText(savedClipboard);
+
+  if (!selectedText.trim()) {
+    reportError('No text selected', `Select some text in ${sourceApp}, then press the shortcut again.`, null);
+    return;
+  }
+
+  // 3. Ask the model.
+  const result = await improveText(selectedText, modelConfig, prompt);
+  if (result == null) return;
+
+  // 4. Paste the result back.
+  clipboard.writeText(result);
+  try {
+    await runOsascript(`tell application "${sourceApp.replace(/"/g, '\\"')}" to activate`);
+    await sleep(300);
+    await runOsascript('tell application "System Events" to keystroke "v" using command down');
+  } catch (e) {
+    reportError(
+      'Couldn’t paste the result',
+      `${e.message}\nThe improved text is on your clipboard. Paste it with ⌘V.`,
+      null,
+    );
+  }
+}
+
+// Returns the improved text, or null if it failed (after reporting why).
+async function improveText(text, modelConfig, prompt) {
   if (currentAbortController) {
     currentAbortController.abort();
   }
-  currentAbortController = new AbortController();
+  const controller = new AbortController();
+  currentAbortController = controller;
 
   try {
-    const model = createModel(modelConfig);
-
     const { text: result } = await generateText({
-      model,
+      model: createModel(modelConfig),
       system: prompt.system,
       prompt: prompt.template.replace('{text}', text),
-      abortSignal: currentAbortController.signal,
+      abortSignal: controller.signal,
     });
-
-    if (result && sourceApp) {
-      clipboard.writeText(result);
-      execFile('osascript', [
-        '-e', `tell application "${sourceApp}" to activate`,
-        '-e', 'delay 0.3',
-        '-e', 'tell application "System Events" to keystroke "v" using command down',
-      ]);
+    if (!result?.trim()) {
+      reportError('Empty response', `${modelConfig.name || modelConfig.modelId} returned no text. Try again or pick another model.`);
+      return null;
     }
+    return result;
   } catch (e) {
-    if (e.name !== 'AbortError') {
-      console.error('Improve failed:', e.message);
-      if (Notification.isSupported()) {
-        new Notification({ title: 'TextSnap: request failed', body: e.message }).show();
-      }
-    }
+    if (e?.name === 'AbortError' || controller.signal.aborted) return null;
+    reportError('AI request failed', describeApiError(e, modelConfig));
+    return null;
   } finally {
-    currentAbortController = null;
+    if (currentAbortController === controller) currentAbortController = null;
   }
 }
 
@@ -450,18 +566,28 @@ ipcMain.handle('improve-text', async (event, text, opts = {}) => {
 
   try {
     const model = createModel(modelConfig);
+    // streamText swallows request errors (it only calls onError and ends the
+    // stream), so capture the error and rethrow it after the stream finishes.
+    let streamError = null;
     const result = streamText({
       model,
       system: prompt.system,
       prompt: prompt.template.replace('{text}', text),
       abortSignal: currentAbortController.signal,
+      onError: ({ error }) => { streamError = error; },
     });
     let out = '';
     for await (const delta of result.textStream) {
       out += delta;
       event.sender.send('improve-chunk', out);
     }
+    if (streamError) throw streamError;
     return out.trim();
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    const message = describeApiError(e, modelConfig);
+    logLine('error', `Tutorial improve: ${message}`);
+    throw new Error(message);
   } finally {
     currentAbortController = null;
   }

@@ -15,9 +15,19 @@ import { initUpdater, checkForUpdates, startUpdateChecker } from './updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ICON_PATH = path.join(__dirname, 'assets', 'app-icon.png');
+const APP_NAME = 'TextSnap';
+
+// Lets a dev build run next to the installed app without sharing its config.
+if (process.env.TEXTSNAP_USER_DATA) app.setPath('userData', process.env.TEXTSNAP_USER_DATA);
+
+// A second launch (Finder, Spotlight, `open`) should surface the running
+// instance instead of adding another menu bar icon.
+const hasInstanceLock = app.requestSingleInstanceLock();
+if (!hasInstanceLock) app.quit();
 
 let tray = null;
 let settingsWindow = null;
+let updateStatus = null;
 let currentAbortController = null;
 let config = null;
 let sourceApp = null;
@@ -152,20 +162,49 @@ function createModel(modelConfig) {
 
 // --------------- Settings Window ---------------
 
-function createSettingsWindow() {
-  if (settingsWindow) {
-    settingsWindow.focus();
+const SETTINGS_PANES = ['general', 'models', 'prompts'];
+
+// Menu bar apps have no Dock icon, so a settings window easily gets lost
+// behind other apps. Show the Dock icon (and the app menu) only while the
+// window is open, so it behaves like a normal window: ⌘Tab, ⌘W, ⌘Q, ⌘C/⌘V.
+async function revealSettingsWindow() {
+  if (!settingsWindow || settingsWindow.isDestroyed()) return;
+  try {
+    await app.dock?.show();
+  } catch {
+    // Dock is optional; the window still works without it.
+  }
+  if (!settingsWindow || settingsWindow.isDestroyed()) return;
+  if (settingsWindow.isMinimized()) settingsWindow.restore();
+  settingsWindow.show();
+  settingsWindow.focus();
+  app.focus({ steal: true });
+}
+
+function openSettings(pane) {
+  const target = SETTINGS_PANES.includes(pane) ? pane : null;
+
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    if (target) settingsWindow.webContents.send('show-pane', target);
+    revealSettingsWindow();
     return;
   }
 
   settingsWindow = new BrowserWindow({
-    width: 800,
-    height: 620,
-    minWidth: 680,
-    minHeight: 520,
-    title: 'TextSnap — Settings',
+    width: 780,
+    height: 580,
+    minWidth: 660,
+    minHeight: 480,
+    show: false,
+    title: `${APP_NAME} Settings`,
     icon: fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined,
     titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    vibrancy: 'sidebar',
+    visualEffectState: 'followWindow',
+    backgroundColor: '#00000000',
+    fullscreenable: false,
+    maximizable: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -174,11 +213,59 @@ function createSettingsWindow() {
     },
   });
 
-  settingsWindow.loadFile('settings.html');
+  const { webContents } = settingsWindow;
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  webContents.on('will-navigate', (e) => e.preventDefault());
+
+  settingsWindow.loadFile('settings.html', target ? { query: { pane: target } } : undefined);
+  settingsWindow.once('ready-to-show', revealSettingsWindow);
   settingsWindow.on('closed', () => {
     settingsWindow = null;
     tutorialActive = false;
+    // Back to a pure menu bar app. Re-register in case the window was
+    // closed while recording a new shortcut (which suspends it).
+    app.dock?.hide();
+    registerShortcuts({ silent: true });
   });
+}
+
+function notifyConfigChanged() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.webContents.send('config-changed', config);
+  }
+}
+
+function buildAppMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: 'about', label: `About ${APP_NAME}` },
+        { label: 'Check for Updates…', click: () => checkForUpdates({ interactive: true }) },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'CommandOrControl+,', click: () => openSettings() },
+        { type: 'separator' },
+        { role: 'hide', label: `Hide ${APP_NAME}` },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit', label: `Quit ${APP_NAME}` },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      role: 'window',
+      submenu: [
+        { role: 'close' },
+        { role: 'minimize' },
+        { type: 'separator' },
+        { role: 'front' },
+      ],
+    },
+  ]));
 }
 
 // --------------- Tray ---------------
@@ -270,49 +357,118 @@ function ensureTrayIcon() {
 
 function createTray() {
   // Prefer a fresh generated icon each launch to avoid stale tray icon caches.
-  const iconPath = ensureTrayIcon();
-
-  let icon = nativeImage.createFromPath(iconPath);
-  if (icon.isEmpty()) {
-    const userIconPath = ensureTrayIcon();
-    icon = nativeImage.createFromPath(userIconPath);
-  }
-
+  const icon = nativeImage.createFromPath(ensureTrayIcon());
   icon.setTemplateImage(true);
   tray = new Tray(icon);
-  tray.setToolTip('TextSnap');
+  tray.setToolTip(APP_NAME);
 
-  const contextMenu = Menu.buildFromTemplate([
-    { label: 'Improve Text', accelerator: config.shortcuts.trigger, click: () => triggerImprove() },
+  // Build the menu on every click so it always reflects the current
+  // shortcut, prompt, model, permission and update state. Left and right
+  // click both open it, like every other menu bar extra.
+  const popUp = () => tray.popUpContextMenu(buildTrayMenu());
+  tray.on('click', popUp);
+  tray.on('right-click', popUp);
+}
+
+function setActiveItem(kind, id) {
+  if (kind === 'prompt') config.activePromptId = id;
+  else config.activeModelId = id;
+  saveConfig();
+  notifyConfigChanged();
+}
+
+function buildTrayMenu() {
+  const needsSetup = !config.onboardingComplete || !config.models.length;
+  const trusted = isAccessibilityTrusted();
+  const activePrompt = config.prompts.find((p) => p.id === config.activePromptId);
+  const activeModel = config.models.find((m) => m.id === config.activeModelId);
+  const template = [];
+
+  if (needsSetup) {
+    template.push(
+      { label: `Finish Setting Up ${APP_NAME}…`, click: () => openSettings(config.onboardingComplete ? 'models' : undefined) },
+      { type: 'separator' },
+    );
+  } else if (!trusted) {
+    template.push(
+      { label: 'Allow Accessibility Access…', click: () => openAccessibilitySettings() },
+      { type: 'separator' },
+    );
+  }
+
+  template.push(
+    {
+      label: 'Improve Selected Text',
+      accelerator: config.shortcuts.trigger,
+      // Shown for reference only; the global shortcut does the real work.
+      registerAccelerator: false,
+      enabled: !needsSetup,
+      click: () => triggerImprove(),
+    },
     { type: 'separator' },
+    {
+      label: 'Prompt',
+      sublabel: activePrompt?.name,
+      enabled: config.prompts.length > 0,
+      submenu: config.prompts.length
+        ? config.prompts.map((p) => ({
+          label: p.name,
+          type: 'radio',
+          checked: p.id === config.activePromptId,
+          click: () => setActiveItem('prompt', p.id),
+        }))
+        : [{ label: 'No prompts', enabled: false }],
+    },
+    {
+      label: 'Model',
+      sublabel: activeModel?.name,
+      submenu: [
+        ...config.models.map((m) => ({
+          label: m.name,
+          type: 'radio',
+          checked: m.id === config.activeModelId,
+          click: () => setActiveItem('model', m.id),
+        })),
+        ...(config.models.length ? [{ type: 'separator' }] : []),
+        { label: 'Manage Models…', click: () => openSettings('models') },
+      ],
+    },
+    { type: 'separator' },
+  );
+
+  if (updateStatus) template.push({ label: updateStatus, enabled: false });
+  template.push(
+    { label: 'Settings…', accelerator: 'CommandOrControl+,', registerAccelerator: false, click: () => openSettings() },
     { label: 'Check for Updates…', click: () => checkForUpdates({ interactive: true }) },
-    { label: 'Settings…', click: () => createSettingsWindow() },
     { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
-  ]);
+    { label: `Quit ${APP_NAME}`, accelerator: 'CommandOrControl+Q', registerAccelerator: false, click: () => app.quit() },
+  );
 
-  tray.setContextMenu(contextMenu);
-  tray.on('click', () => createSettingsWindow());
+  return Menu.buildFromTemplate(template);
 }
 
 // --------------- Shortcuts ---------------
 
-function registerShortcuts() {
+function tryRegisterShortcut(accelerator) {
+  try {
+    return { ok: globalShortcut.register(accelerator, triggerImprove) };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}
+
+function registerShortcuts({ silent = false } = {}) {
   globalShortcut.unregisterAll();
   const shortcut = config.shortcuts.trigger;
-  let registered = false;
-  let reason = '';
-  try {
-    registered = globalShortcut.register(shortcut, triggerImprove);
-  } catch (e) {
-    reason = e.message;
-  }
-  if (!registered) {
+  const { ok, reason } = tryRegisterShortcut(shortcut);
+  if (!ok && !silent) {
     reportError(
       'Shortcut not available',
       `${shortcut.replace('CommandOrControl', 'Cmd')} couldn't be registered${reason ? ` (${reason})` : ''}. Another app may be using it. Click to pick a different shortcut in Settings.`,
+      () => openSettings('general'),
     );
   }
+  return ok;
 }
 
 // --------------- Permissions ---------------
@@ -347,7 +503,7 @@ function logLine(level, message) {
 
 // Show which step of the improve flow failed and why. `onClick` lets the
 // notification jump straight to the place the user can fix it.
-function reportError(step, detail, onClick = () => createSettingsWindow()) {
+function reportError(step, detail, onClick = () => openSettings()) {
   const message = String(detail || 'Unknown error').trim();
   console.error(`[${step}] ${message}`);
   logLine('error', `${step}: ${message}`);
@@ -418,12 +574,12 @@ function triggerImprove() {
 async function runImprove() {
   const modelConfig = config.models.find((m) => m.id === config.activeModelId);
   if (!modelConfig) {
-    reportError('No model selected', 'Add a model in Settings and make it active. Click to open Settings.');
+    reportError('No model selected', 'Add a model in Settings and make it active. Click to open Settings.', () => openSettings('models'));
     return;
   }
   const prompt = config.prompts.find((p) => p.id === config.activePromptId);
   if (!prompt) {
-    reportError('No prompt selected', 'Pick a prompt in Settings. Click to open Settings.');
+    reportError('No prompt selected', 'Pick a prompt in Settings. Click to open Settings.', () => openSettings('prompts'));
     return;
   }
   if (!isAccessibilityTrusted()) {
@@ -512,13 +668,13 @@ async function improveText(text, modelConfig, prompt) {
       abortSignal: controller.signal,
     });
     if (!result?.trim()) {
-      reportError('Empty response', `${modelConfig.name || modelConfig.modelId} returned no text. Try again or pick another model.`);
+      reportError('Empty response', `${modelConfig.name || modelConfig.modelId} returned no text. Try again or pick another model.`, () => openSettings('models'));
       return null;
     }
     return result;
   } catch (e) {
     if (e?.name === 'AbortError' || controller.signal.aborted) return null;
-    reportError('AI request failed', describeApiError(e, modelConfig));
+    reportError('AI request failed', describeApiError(e, modelConfig), () => openSettings('models'));
     return null;
   } finally {
     if (currentAbortController === controller) currentAbortController = null;
@@ -528,15 +684,85 @@ async function improveText(text, modelConfig, prompt) {
 // --------------- IPC ---------------
 
 ipcMain.handle('get-config', () => config);
+ipcMain.handle('get-default-prompts', () => structuredClone(DEFAULT_CONFIG.prompts));
+
+ipcMain.handle('get-app-info', () => ({
+  name: APP_NAME,
+  version: app.getVersion(),
+  isPackaged: app.isPackaged,
+}));
 
 ipcMain.handle('save-config', (_, newConfig) => {
+  const previousShortcut = config.shortcuts?.trigger;
   config = newConfig;
   saveConfig();
-  registerShortcuts();
+  if (config.shortcuts?.trigger !== previousShortcut) registerShortcuts();
   return true;
 });
 
-ipcMain.handle('open-settings', () => createSettingsWindow());
+// Validates a new shortcut by registering it. If macOS or another app
+// already owns it, keep the old one and tell the settings window why.
+ipcMain.handle('set-shortcut', (_, accelerator) => {
+  const previous = config.shortcuts.trigger;
+  globalShortcut.unregisterAll();
+  const { ok, reason } = tryRegisterShortcut(accelerator);
+  if (!ok) {
+    tryRegisterShortcut(previous);
+    if (reason) logLine('error', `Shortcut ${accelerator}: ${reason}`);
+    return {
+      ok: false,
+      error: reason
+        ? 'That key combination isn’t supported. Try another.'
+        : 'That shortcut is already used by macOS or another app. Try another.',
+    };
+  }
+  config.shortcuts.trigger = accelerator;
+  saveConfig();
+  return { ok: true };
+});
+
+// Pause the global shortcut while the user records a new one, so pressing
+// the current combination doesn't fire a rewrite.
+ipcMain.handle('suspend-shortcuts', (_, suspended) => {
+  if (suspended) globalShortcut.unregisterAll();
+  else registerShortcuts({ silent: true });
+  return true;
+});
+
+ipcMain.handle('get-login-item', () => ({
+  // Registering the dev Electron binary as a login item would be wrong.
+  supported: app.isPackaged,
+  openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : false,
+}));
+
+ipcMain.handle('set-login-item', (_, openAtLogin) => {
+  if (!app.isPackaged) return false;
+  app.setLoginItemSettings({ openAtLogin: Boolean(openAtLogin) });
+  return app.getLoginItemSettings().openAtLogin;
+});
+
+ipcMain.handle('check-for-updates', () => checkForUpdates({ interactive: true }));
+
+ipcMain.handle('test-model', async (_, modelConfig) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    await generateText({
+      model: createModel(modelConfig),
+      prompt: 'Reply with the single word: OK',
+      abortSignal: controller.signal,
+      maxRetries: 0,
+    });
+    return { ok: true };
+  } catch (e) {
+    if (controller.signal.aborted) return { ok: false, error: 'No response after 20 seconds.' };
+    return { ok: false, error: describeApiError(e, modelConfig) };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('open-settings', (_, pane) => openSettings(pane));
 ipcMain.handle('open-external', (_, url) => shell.openExternal(url));
 
 ipcMain.handle('check-accessibility', () => isAccessibilityTrusted());
@@ -596,6 +822,8 @@ ipcMain.handle('improve-text', async (event, text, opts = {}) => {
 // --------------- App Lifecycle ---------------
 
 app.whenReady().then(() => {
+  if (!hasInstanceLock) return;
+
   if (fs.existsSync(APP_ICON_PATH)) {
     const appIcon = nativeImage.createFromPath(APP_ICON_PATH);
     if (!appIcon.isEmpty()) {
@@ -605,18 +833,31 @@ app.whenReady().then(() => {
 
   if (app.dock) app.dock.hide();
 
+  app.setAboutPanelOptions({
+    applicationName: APP_NAME,
+    applicationVersion: app.getVersion(),
+    copyright: 'Rewrite selected text anywhere with AI.',
+  });
+
   loadConfig();
+  buildAppMenu();
   createTray();
   registerShortcuts();
-  initUpdater((message) => tray?.setToolTip(message || 'TextSnap'));
+  initUpdater((message) => {
+    updateStatus = message || null;
+    tray?.setToolTip(message || APP_NAME);
+  });
   startUpdateChecker();
-  // Always show settings on launch so startup has visible feedback.
-  createSettingsWindow();
+
+  // A menu bar app should start quietly. Only open the window when there is
+  // something to finish; otherwise the menu bar icon is the entry point.
+  if (!config.onboardingComplete) openSettings();
 });
 
-app.on('activate', () => {
-  createSettingsWindow();
-});
+app.on('second-instance', () => openSettings());
+
+// Re-opening the app (Finder, Spotlight, Dock) while it runs shows Settings.
+app.on('activate', () => openSettings());
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();

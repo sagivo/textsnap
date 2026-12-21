@@ -17,6 +17,8 @@ No windows, no context-switching — it lives entirely in your menu bar.
 - **6 built-in prompts** — Improve Writing, Fix Grammar, Make Concise, Make Friendly, Make Professional, Simplify
 - **Custom prompts** — add your own prompt templates with system instructions and `{text}` placeholders
 - **Configurable shortcut** — record any key combo in settings
+- **Quick switching** — change the active prompt or model right from the menu bar icon
+- **Open at login** — optional, from Settings → General
 - **Dark mode support**
 
 ## Getting Started
@@ -35,23 +37,29 @@ npm start
 
 ### First Run
 
-1. The app appears as a menu bar icon. Click or right-click to access Settings.
-2. **First-run onboarding** — connect a model, grant Accessibility, then complete a live text snap in the app.
-3. Select text anywhere, press **⌘⇧K**, and the improved text replaces your selection.
+1. **First-run onboarding** — connect a model (the key is checked on the spot), grant Accessibility, then complete a live text snap.
+2. Select text anywhere, press **⌘⇧K**, and the improved text replaces your selection.
+3. After setup, TextSnap starts quietly in the menu bar. Click its icon to switch prompts/models or open **Settings… (⌘,)**. Opening the app again (Finder, Spotlight) also brings up Settings.
+
+To run a development build next to the installed app without sharing its config, point it at a separate data folder:
+
+```bash
+TEXTSNAP_USER_DATA=/tmp/textsnap-dev npm start
+```
 
 ## Configuration
 
 ### Models
 
-Add one or more models in Settings → Models. Each needs:
+Add one or more models in Settings → Models. Use **Test Connection** to check a key before saving. Each model has:
 
 | Field | Description |
 |-------|-------------|
-| Display Name | Label shown in the dropdown |
-| Provider | `OpenAI`, `Anthropic`, `Google`, or `OpenAI-Compatible` |
+| Provider | `OpenAI`, `Anthropic`, `Google`, or `Custom` (any OpenAI-compatible API) |
 | API Key | Your provider API key |
-| Base URL | *(optional)* Custom endpoint, e.g. `http://localhost:11434/v1` for Ollama |
 | Model ID | e.g. `gpt-4o`, `claude-sonnet-4-20250514`, `gemini-2.0-flash` |
+| Display Name | *(optional)* Label shown in Settings and the menu bar; defaults to the model ID |
+| Base URL | Required for `Custom` (e.g. `http://localhost:11434/v1` for Ollama), optional for OpenAI |
 
 ### Prompts
 
@@ -63,7 +71,7 @@ Each prompt template has a **name**, a **system prompt** (sets the AI's behavior
 |----------|--------|
 | `⌘⇧K` *(default)* | Trigger text improvement |
 
-Change the trigger shortcut in Settings → General → Record.
+Change the trigger shortcut in Settings → General: click the shortcut and press a new combination. It must include ⌘, ⌥, or ⌃ (or be an F-key), and TextSnap tells you if another app already uses it.
 
 ## Releasing
 

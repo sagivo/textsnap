@@ -1,6 +1,6 @@
 {
   "name": "textsnap",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Lightweight macOS menu bar app to improve text using LLMs",
   "type": "module",
   "main": "main.js",

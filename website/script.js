@@ -218,3 +218,26 @@ if (brandIcon) {
     if (Math.random() > 0.6) spawnSparkles(brandIcon, 4);
   }, 4000);
 }
+
+// ---------------- Download links → latest release DMG ----------------
+// The buttons fall back to the latest release page; once GitHub answers, they
+// point straight at that release's .dmg so the click starts the download.
+const downloadLinks = document.querySelectorAll('[data-download]');
+if (downloadLinks.length) {
+  fetch('https://api.github.com/repos/sagivo/textsnap/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+    .then((release) => {
+      const dmg = (release.assets || []).find(
+        (asset) => asset.name.toLowerCase().endsWith('.dmg') && asset.state === 'uploaded',
+      );
+      if (!dmg) return;
+      downloadLinks.forEach((link) => {
+        link.href = dmg.browser_download_url;
+        link.title = `TextSnap ${release.tag_name} for Apple Silicon Macs`;
+        link.removeAttribute('target');
+      });
+    })
+    .catch(() => {}); // keep the release-page fallback
+}

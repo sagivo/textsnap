@@ -1,6 +1,6 @@
 import {
   app, BrowserWindow, Tray, Menu, globalShortcut,
-  ipcMain, clipboard, nativeImage, shell, systemPreferences,
+  ipcMain, clipboard, nativeImage, shell, systemPreferences, Notification,
 } from 'electron';
 import { generateText, streamText } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -109,23 +109,42 @@ function saveConfig() {
 
 // --------------- AI Provider ---------------
 
+// AI SDK v4 always sends `temperature: 0`. Newer models (Claude Sonnet 5.5,
+// GPT-6, ...) reject any non-default temperature, so drop it and let each
+// provider use its own default.
+async function fetchWithoutTemperature(url, init) {
+  if (typeof init?.body === 'string') {
+    try {
+      const body = JSON.parse(init.body);
+      if (body && typeof body === 'object' && 'temperature' in body) {
+        delete body.temperature;
+        init = { ...init, body: JSON.stringify(body) };
+      }
+    } catch {
+      // Not JSON; send as-is.
+    }
+  }
+  return fetch(url, init);
+}
+
 function createModel(modelConfig) {
   const { provider, apiKey, baseURL, modelId } = modelConfig;
+  const fetch = fetchWithoutTemperature;
   switch (provider) {
     case 'openai': {
-      const opts = { apiKey };
+      const opts = { apiKey, fetch };
       if (baseURL) opts.baseURL = baseURL;
       return createOpenAI(opts)(modelId);
     }
     case 'openai-compatible': {
-      const opts = { apiKey, compatibility: 'compatible' };
+      const opts = { apiKey, fetch, compatibility: 'compatible' };
       if (baseURL) opts.baseURL = baseURL;
       return createOpenAI(opts)(modelId);
     }
     case 'anthropic':
-      return createAnthropic({ apiKey })(modelId);
+      return createAnthropic({ apiKey, fetch })(modelId);
     case 'google':
-      return createGoogleGenerativeAI({ apiKey })(modelId);
+      return createGoogleGenerativeAI({ apiKey, fetch })(modelId);
     default:
       throw new Error(`Unknown provider: ${provider}`);
   }
@@ -381,6 +400,9 @@ async function improveAndReplace(text) {
   } catch (e) {
     if (e.name !== 'AbortError') {
       console.error('Improve failed:', e.message);
+      if (Notification.isSupported()) {
+        new Notification({ title: 'TextSnap: request failed', body: e.message }).show();
+      }
     }
   } finally {
     currentAbortController = null;

@@ -98,8 +98,11 @@ async function downloadDmg(asset) {
   });
 
   try {
+    // `counter` is a web TransformStream, so it has to be chained on the web
+    // stream (pipeThrough) before converting to a Node stream. Calling Node's
+    // .pipe() into it throws "dest.on is not a function".
     await pipeline(
-      Readable.fromWeb(res.body).pipe(counter),
+      Readable.fromWeb(res.body.pipeThrough(counter)),
       fs.createWriteStream(tmp),
     );
     if (total > 0 && fs.statSync(tmp).size !== total) {

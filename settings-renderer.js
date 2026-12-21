@@ -435,7 +435,7 @@ async function runTutorialSnap() {
     if (result) node.textContent = result;
     if (!node.textContent.trim()) throw new Error('Empty response');
     finishTutorialSnap();
-  } catch {
+  } catch (e) {
     tutorialBusy = false;
     streamTarget = null;
     sample.classList.remove('is-rewriting');
@@ -443,7 +443,8 @@ async function runTutorialSnap() {
     document.getElementById('tutorial-step-shortcut').classList.remove('done');
     document.getElementById('tutorial-step-watch').classList.add('step-locked');
     document.getElementById('tutorial-watch-title').textContent = 'Watch it rewrite';
-    showError('tutorial-error', 'Couldn’t rewrite that. Check your API key and try again.');
+    const reason = String(e?.message || '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    showError('tutorial-error', reason ? `Couldn’t rewrite that. ${reason}` : 'Couldn’t rewrite that. Check your API key and try again.');
     setTutorialHint('Select the text and press the shortcut to retry.');
   }
 }
